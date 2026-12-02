@@ -1,6 +1,4 @@
-"""
-CareerTwinX - Explainable AI Digital Twin Backend Server
-"""
+"""CareerTwinX career-planning API server."""
 import sys
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding='utf-8')
@@ -12,12 +10,11 @@ from app.core.database import load_env_file
 from app.core.settings import get_cors_origins
 
 load_env_file()
-from app.core.predictive_engine import predictive_engine
 from app.core.knowledge_graph import ckg_engine
 
 app = FastAPI(
     title="CareerTwinX Engine",
-    description="Career-planning prototype API with profile simulations and skill roadmaps.",
+    description="Career-planning API with profile coverage and skill roadmaps.",
     version="1.0.0"
 )
 
@@ -35,9 +32,8 @@ app.include_router(router)
 @app.on_event("startup")
 async def startup_event():
     print("=" * 60)
-    print("[CareerTwinX] AI Engine Initialized!")
+    print("[CareerTwinX] API initialized.")
     print(f"[CareerTwinX] Knowledge Graph: {len(ckg_engine.graph.nodes)} Skills, {len(ckg_engine.graph.edges)} Dependencies")
-    print("[CareerTwinX] Predictive Models: Trained on generated synthetic data")
     print("=" * 60)
 
 if __name__ == "__main__":

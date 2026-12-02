@@ -21,7 +21,7 @@ export default function RoadmapOptimizer({
   user,
   csrfToken
 }) {
-  const [targetRole, setTargetRole] = useState(selectedTargetRole || 'Backend Systems Engineer');
+  const [targetRole, setTargetRole] = useState(selectedTargetRole || '');
   const [availableRoles, setAvailableRoles] = useState([]);
   const [timelineMonths, setTimelineMonths] = useState(4);
   const [dailyHours, setDailyHours] = useState(2.5);
@@ -87,15 +87,23 @@ export default function RoadmapOptimizer({
         const res = await fetchRoles();
         if (res.roles && res.roles.length > 0) {
           setAvailableRoles(res.roles);
+          setTargetRole((current) => selectedTargetRole || current || res.roles[0].title);
+        } else {
+          setRoadmapError('No role requirements are configured yet.');
         }
       } catch (err) {
         console.error("Failed to load roles:", err);
+        setRoadmapError(err.message || 'Could not load configured roles.');
       }
     }
     loadRoles();
-  }, []);
+  }, [selectedTargetRole]);
 
   const fetchRoadmap = async () => {
+    if (!targetRole) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setRoadmapError('');
     try {
@@ -247,18 +255,9 @@ export default function RoadmapOptimizer({
                 outline: 'none'
               }}
             >
-              {availableRoles.length > 0 ? (
-                availableRoles.map(r => (
-                  <option key={r.id} value={r.title}>{r.title} (₹{r.base_salary_min}-{r.base_salary_max} LPA)</option>
-                ))
-              ) : (
-                <>
-                  <option value="Backend Systems Engineer">Backend Systems Engineer</option>
-                  <option value="Modern Full-Stack Engineer">Modern Full-Stack Engineer</option>
-                  <option value="AI / ML & GenAI Engineer">AI / ML & GenAI Engineer</option>
-                  <option value="DevOps & Cloud Architect">DevOps & Cloud Architect</option>
-                </>
-              )}
+              {availableRoles.map((role) => (
+                <option key={role.id} value={role.title}>{role.title}</option>
+              ))}
             </select>
           </div>
 

@@ -4,7 +4,6 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding='utf-8')
 
 from app.core.knowledge_graph import ckg_engine
-from app.core.market_analytics import market_analytics
 from app.core.optimizer import path_optimizer
 
 def test_dynamic_saas():
@@ -34,15 +33,7 @@ def test_dynamic_saas():
     print(f"Injected Custom Skill: {new_skill['label']} (Prereqs: {ckg_engine.get_prerequisites('apache_flink')})")
     assert "kafka_queues" in ckg_engine.get_prerequisites("apache_flink")
 
-    print("\n--- 4. Testing Seeded Market Analytics & Illustrative Salary Curve ---")
-    market = market_analytics.get_market_intelligence()
-    print(f"Tracked Postings: {market['macro_metrics']['total_tracked_postings']}")
-    print(f"Trending Skills Count: {len(market['trending_skills'])}")
-    print(f"Salary Distribution Points: {len(market['salary_distribution_curve'])}")
-    assert len(market['salary_distribution_curve']) > 15
-    assert len(market['trending_skills']) > 0
-
-    print("\n--- 5. Testing Heuristic Roadmap with Seeded Resource Links ---")
+    print("\n--- 4. Testing Heuristic Roadmap with Curated Resource Links ---")
     sample_profile = {
         "college_tier": 3,
         "cgpa": 7.5,
@@ -66,7 +57,7 @@ def test_dynamic_saas():
     assert len(roadmap['milestones']) > 0
 
     print("\n" + "=" * 60)
-    print("✅ PROTOTYPE DATABASE-BACKED FEATURE SMOKE CHECKS PASSED!")
+    print("✅ DATABASE-BACKED FEATURE SMOKE CHECKS PASSED!")
     print("=" * 60)
 
 if __name__ == "__main__":

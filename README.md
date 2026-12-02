@@ -1,11 +1,10 @@
-# CareerTwinX — Career Planning & Modeling Prototype
+# CareerTwinX — Career Planning Prototype
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-green.svg)](https://fastapi.tiangolo.com/)
 [![React](https://img.shields.io/badge/React-18-cyan.svg)](https://reactjs.org/)
 
-CareerTwinX is a React and FastAPI prototype for exploring career-profile scenarios, skill prerequisites, and study-roadmap ideas. Its current placement and salary outputs come from models trained on generated synthetic labels, while market figures are seeded or illustrative. They are **not validated forecasts, current labor-market data, or career advice**.
+CareerTwinX is a React and FastAPI prototype for managing a candidate profile, comparing listed skills with curated role requirements, browsing source-attributed job listings, and building prerequisite-aware learning plans. It does not expose placement probabilities or salary predictions: earlier synthetic-model outputs were removed because they were not trained or validated on real career outcomes.
 
 ---
 
@@ -24,12 +23,12 @@ forms, and navigation.
 +---------------------------------------------------------------------------------------+
 |  1. Resume Parsing       --> Keyword/regex extraction into an editable profile        |
 |  2. Knowledge Graph      --> Seeded skill prerequisites and role profiles              |
-|  3. Prototype Models     --> Classifier/regressor trained on generated synthetic labels|
-|  4. Model Sensitivity    --> One-input-at-a-time score comparisons; not SHAP or causal |
-|  5. Learning Roadmap     --> Prerequisite-aware skill gaps within an hour budget          |
-|  6. Progress Reports     --> Optional self-reported progress; never changes profile data  |
-|  7. Authentication       --> Email/password and provider-based OAuth flows              |
-|  8. Interactive Web App  --> Profile controls, graph, and what-if views (React)         |
+|  3. Profile Overview     --> Count listed skills against configured role requirements  |
+|  4. Role Gap Analysis    --> Show required skill IDs missing from the candidate profile|
+|  5. Learning Roadmap     --> Prerequisite-aware skill gaps within an hour budget        |
+|  6. Progress Reports     --> Optional self-reported progress; never changes profile data|
+|  7. Authentication       --> Email/password and provider-based OAuth flows             |
+|  8. Interactive Web App  --> Profile controls, graph, and draft comparison (React)     |
 +---------------------------------------------------------------------------------------+
 ```
 
@@ -41,8 +40,8 @@ Authenticated profile saves update the compatibility `users.twin_state` record a
 ### 2. Authentication & OAuth 2.0
 Email/password registration (PBKDF2-HMAC-SHA256), signed JWT sessions in HttpOnly cookies, CSRF-protected profile writes, Google/GitHub OAuth code exchange, and PostgreSQL-backed profile saving are implemented. Cookie security and SameSite behavior are configurable; use Secure cookies behind HTTPS in deployment. This prototype is not a production identity system.
 
-### 3. Model Sensitivity & What-If Scenarios
-The current explanation view compares model scores after changing one input at a time. These values are not SHAP values, causal effects, or reliable estimates of real-world placement chances.
+### 3. Profile Overview & Role Gap Analysis
+The overview compares skills listed in a candidate profile with configured role-skill IDs and graph categories. These are descriptive counts over curated requirements, not hiring fit or proficiency verification. Numeric profile fields do not produce outcome estimates.
 
 ### 4. Constraint-Aware Learning Plan
 Builds a prerequisite-aware sequence from role skill requirements and the seeded skill graph, constrained by the user-provided study-hour budget. Persisted progress reports can mark skills as self-reported complete and remove them from future plans. Effort estimates and role requirements are curated inputs, not measured outcomes or an optimal schedule.
@@ -51,10 +50,10 @@ Builds a prerequisite-aware sequence from role skill requirements and the seeded
 Roadmap checkmarks create optional self-reported progress events for signed-in users. They do not mutate profile skills or imply independent verification. Users can withdraw individual reports or delete their history.
 
 ### Current limitations
-- Placement and salary models train at startup on procedural synthetic data. Reported test metrics describe that generated dataset only, not real candidates.
-- Market trend rows, role salary ranges, and the salary curve are seeded or illustrative; no live compensation source is connected. A separate Jobicy APAC engineering feed can populate source-attributed job listings, but those listings are not a representative labor-market sample.
+- No placement or compensation prediction is exposed; generated synthetic outcome labels and their model outputs were removed. Role requirements and effort estimates remain curated seed data, not a verified labor-market taxonomy.
+- The app no longer displays seeded market statistics or illustrative salary curves. Jobicy APAC listings are source-attributed but are not a representative labor-market sample.
 - Jobicy listings are fetched only when the ingestion command is run. The feed filter is APAC, not India-specific; active listings are checked against Jobicy's status endpoint, and the interface reports whether the last successful sync is older than 24 hours.
-- Resume parsing uses keyword/regex heuristics and accepts PDFs up to 5 MB/50 pages or pasted text up to 50,000 characters. Feature comparisons are simple model sensitivity checks, not SHAP or causal analysis.
+- Resume parsing uses keyword/regex heuristics and accepts PDFs up to 5 MB/50 pages or pasted text up to 50,000 characters. Optional AI skill extraction requires explicit user consent.
 - Roadmap requirements, skill prerequisites, and effort estimates are seeded/curated; completion reports are self-reported, not independently verified.
 - Profile saves create migration-managed candidate-profile revisions and linked skill snapshots. Signed-in roadmap reports persist as self-reported events with optional short text evidence; they are not proof of completion and do not support attached evidence files.
 
@@ -69,7 +68,7 @@ python -m alembic upgrade head
 python -m app.ingestion.jobicy
 ```
 
-By default, the command fetches one page of up to 100 listings. Use `--max-pages N` to fetch more pages (maximum 10), or `--region` and `--industry` to select documented Jobicy filters. The importer enforces at least one hour between provider syncs, checks listing status in batches, and reports failures instead of marking them successful. Closed and unknown listings are excluded from active results. The API and Market view link to each original Jobicy listing and visibly show attribution and data freshness. There is no scheduled worker yet; run the command periodically to refresh the feed. Review the [Jobicy API terms and usage guidance](https://jobicy.com/jobs-rss-feed) before changing this integration.
+By default, the command fetches one page of up to 100 listings. Use `--max-pages N` to fetch more pages (maximum 10), or `--region` and `--industry` to select documented Jobicy filters. The importer enforces at least one hour between provider syncs, checks listing status in batches, and reports failures instead of marking them successful. Closed and unknown listings are excluded from active results. The API and Jobs & Roles view link to each original Jobicy listing and visibly show attribution and data freshness. There is no scheduled worker yet; run the command periodically to refresh the feed. Review the [Jobicy API terms and usage guidance](https://jobicy.com/jobs-rss-feed) before changing this integration.
 
 ### Searchable learning-resource catalog
 
@@ -163,9 +162,6 @@ CareerTwinX/
 │   │       ├── database.py            # SQLAlchemy engine and connection adapter
 │   │       ├── models.py              # SQLAlchemy database schema
 │   │       ├── knowledge_graph.py     # Skill DAG & prerequisite engine
-│   │       ├── dataset_generator.py   # Multi-modal student dataset generator
-│   │       ├── predictive_engine.py   # Gradient Boosting Classifier & Regressor
-│   │       ├── explainability_engine.py # Model sensitivity and what-if comparisons
 │   │       ├── optimizer.py           # Prerequisite-aware heuristic roadmap
 │   │       
 │   │       ├── profile_parser.py      # Heuristic PDF/text resume parser
@@ -180,9 +176,9 @@ CareerTwinX/
 │   ├── src/
 │   │   ├── components/
 │   │   │   ├── Navbar.jsx             # Cyber navigation & archetypes
-│   │   │   ├── DigitalTwinHero.jsx    # Prototype scores, salary & skill coverage
-│   │   │   ├── SimulationSandbox.jsx  # "What-If" slider playground
-│   │   │   ├── ExplainabilityInspector.jsx # Model sensitivity and what-if comparisons
+│   │   │   ├── DigitalTwinHero.jsx    # Profile and role-skill coverage
+│   │   │   ├── SimulationSandbox.jsx  # Candidate profile draft comparison
+│   │   │   ├── ExplainabilityInspector.jsx # Transparent role requirement gaps
 │   │   │   ├── KnowledgeGraphExplorer.jsx  # Visual DAG node explorer
 │   │   │   ├── RoadmapOptimizer.jsx   # Skill-gap plan and self-reported progress
 │   │   │   └── ResumeIngestionModal.jsx # Resume parser and review-first AI skills

@@ -65,11 +65,6 @@ export async function createCustomRole(roleData) {
   return data;
 }
 
-export async function fetchMarketIntelligence() {
-  const res = await fetch(`${API_BASE_URL}/analytics/market-intelligence`);
-  return res.json();
-}
-
 export async function fetchJobPostings(limit = 20) {
   const res = await fetch(`${API_BASE_URL}/analytics/job-postings?limit=${limit}`);
   const data = await res.json();
@@ -77,22 +72,15 @@ export async function fetchJobPostings(limit = 20) {
   return data;
 }
 
-export async function simulateTwin(profile) {
-  const res = await fetch(`${API_BASE_URL}/twin/simulate`, {
+export async function fetchProfileOverview(profile) {
+  const res = await fetch(`${API_BASE_URL}/twin/profile-overview`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(profile)
   });
-  return res.json();
-}
-
-export async function explainTwin(profile) {
-  const res = await fetch(`${API_BASE_URL}/twin/explain`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(profile)
-  });
-  return res.json();
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || 'Failed to load profile coverage.');
+  return data;
 }
 
 export async function optimizePath(

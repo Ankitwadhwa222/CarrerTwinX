@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  Sliders, ArrowRight, TrendingUp, Sparkles, Check, 
-  RotateCcw, Save, ShieldAlert, BookOpen, Code, Award 
+  Sliders, Check,
+  RotateCcw, Save
 } from 'lucide-react';
-import { simulateTwin } from '../api';
+import { fetchProfileOverview } from '../api';
 
 export default function SimulationSandbox({ 
   profile, 
@@ -14,20 +14,29 @@ export default function SimulationSandbox({
   const [sandboxProfile, setSandboxProfile] = useState({ ...profile });
   const [simResult, setSimResult] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [overviewError, setOverviewError] = useState('');
   const [activeCategory, setActiveCategory] = useState('All');
 
-  // Trigger live simulation whenever sandbox profile parameters change
+  useEffect(() => {
+    setSandboxProfile({ ...profile });
+  }, [profile]);
+
+  // Preview role-skill coverage whenever the draft changes.
   useEffect(() => {
     let isMounted = true;
     const runSimulation = async () => {
       setLoading(true);
       try {
-        const res = await simulateTwin(sandboxProfile);
-        if (isMounted && res.predictions) {
-          setSimResult(res.predictions);
+        const res = await fetchProfileOverview(sandboxProfile);
+        if (isMounted && res.status === 'success') {
+          setSimResult(res);
+          setOverviewError('');
         }
       } catch (err) {
-        console.error("Simulation failed:", err);
+        if (isMounted) {
+          setSimResult(null);
+          setOverviewError(err.message || 'Could not load the profile preview.');
+        }
       } finally {
         if (isMounted) setLoading(false);
       }
@@ -81,11 +90,11 @@ export default function SimulationSandbox({
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Sliders size={20} color="#818cf8" />
             <h2 style={{ fontSize: '20px', fontWeight: 800, color: '#ffffff' }}>
-              What-If Scenario Sandbox
+              Profile Draft Sandbox
             </h2>
           </div>
           <p style={{ fontSize: '13px', color: '#94a3b8', marginTop: '4px' }}>
-            Change profile inputs to see how the experimental model responds. It was trained on synthetic data and does not estimate real-world placement outcomes.
+            Edit a draft of your profile. The preview shows only how listed skills compare with configured role requirements; other fields do not produce hiring or salary predictions.
           </p>
         </div>
 
@@ -126,50 +135,45 @@ export default function SimulationSandbox({
             }}
           >
             <Save size={14} />
-            <span>Apply to Active Twin</span>
+            <span>Apply draft to profile</span>
           </button>
         </div>
       </div>
 
-      {/* Real-time Delta Impact Bar */}
+      {overviewError && (
+        <p role="alert" style={{ color: '#fca5a5', fontSize: '13px', margin: 0 }}>
+          {overviewError}
+        </p>
+      )}
+
+      {/* Descriptive profile preview */}
       {simResult && (
         <div className="glass-card" style={{
           padding: '20px 24px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '16px',
           borderColor: 'rgba(99, 102, 241, 0.3)'
         }}>
-          <div>
-            <span style={{ fontSize: '11px', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Experimental Model Score</span>
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
-              <span style={{ fontSize: '32px', fontWeight: 800, color: '#38bdf8', fontFamily: 'Outfit' }}>
-                {simResult.tier1_placement_probability}%
-              </span>
-              <span style={{ fontSize: '13px', color: '#94a3b8' }}>
-                (Baseline: {profile.dsa_problems} DSA, {profile.skills.length} Skills)
-              </span>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
+            <div>
+              <span style={{ fontSize: '11px', color: '#64748b', textTransform: 'uppercase' }}>Skills in draft</span>
+              <div style={{ color: '#38bdf8', fontSize: '28px', fontWeight: 800 }}>
+                {sandboxProfile.skills.length}
+                <span style={{ color: '#94a3b8', fontSize: '12px', fontWeight: 500 }}>
+                  {' '}({sandboxProfile.skills.length - profile.skills.length >= 0 ? '+' : ''}
+                  {sandboxProfile.skills.length - profile.skills.length} vs active profile)
+                </span>
+              </div>
             </div>
+            {loading && <span style={{ color: '#94a3b8', fontSize: '12px' }}>Updating preview…</span>}
           </div>
-
-          <div>
-            <span style={{ fontSize: '11px', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Illustrative Salary Output</span>
-            <div style={{ fontSize: '24px', fontWeight: 800, color: '#34d399', fontFamily: 'Outfit' }}>
-              ₹{simResult.salary_range.expected_lpa} LPA
-            </div>
-          </div>
-
-          <div className="glass-panel" style={{ padding: '8px 16px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <Sparkles size={18} color="#818cf8" />
-            <span style={{ fontSize: '12px', color: '#e2e8f0' }}>
-              {sandboxProfile.skills.length - profile.skills.length > 0 
-                ? `+${sandboxProfile.skills.length - profile.skills.length} skills selected`
-                : sandboxProfile.skills.length - profile.skills.length < 0
-                ? `${sandboxProfile.skills.length - profile.skills.length} skills removed`
-                : 'Identical to live twin'}
-            </span>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px', marginTop: '16px' }}>
+            {(simResult.role_skill_coverage || []).map((role) => (
+              <div key={role.role_id} className="glass-panel" style={{ padding: '12px' }}>
+                <div style={{ color: '#ffffff', fontSize: '12px', fontWeight: 700 }}>{role.title}</div>
+                <div style={{ color: '#38bdf8', fontSize: '11px', marginTop: '5px' }}>
+                  {role.matched_skill_count} / {role.required_skill_count} requirements listed
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -183,7 +187,7 @@ export default function SimulationSandbox({
         
         {/* Left Column: Metric Sliders */}
         <div className="glass-card" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#ffffff' }}>Profile Metric Variables</h3>
+          <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#ffffff' }}>Self-reported profile fields</h3>
 
           {/* College Tier */}
           <div>

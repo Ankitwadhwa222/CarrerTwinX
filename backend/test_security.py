@@ -368,7 +368,7 @@ def test_input_validation():
                f"HTTP {r.status_code} -- add request body size limit")
 
     # 7-B: Out-of-range numerics
-    r = client.post("/api/twin/simulate", json={
+    r = client.post("/api/twin/profile-overview", json={
         "college_tier": -5, "cgpa": 99.9, "dsa_problems": -100,
         "github_repos": 0, "github_commits": 0, "internships": 0,
         "project_complexity": 0, "skills": []
@@ -554,15 +554,15 @@ def test_info_disclosure():
 #  12. SIMULATION ENDPOINT ABUSE
 # ============================================================
 def test_simulation_abuse():
-    section("12. SIMULATION ENDPOINT ABUSE")
+    section("12. PROFILE OVERVIEW ENDPOINT ABUSE")
 
     # 12-A: 1000-skill list
-    r = client.post("/api/twin/simulate", json={
+    r = client.post("/api/twin/profile-overview", json={
         "college_tier": 1, "cgpa": 9.0, "dsa_problems": 500, "github_repos": 10,
         "github_commits": 1000, "internships": 2, "project_complexity": 8.0,
         "skills": [f"skill_{i}" for i in range(1000)]
     })
-    record("Abuse", "Simulate with 1000 skills list",
+    record("Abuse", "Overview with 1000 skills list",
            WARN if r.status_code == 200 else PASS,
            f"HTTP {r.status_code} -- consider capping skills list length")
 

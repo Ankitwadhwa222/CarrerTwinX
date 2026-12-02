@@ -1,225 +1,135 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  ShieldCheck, HelpCircle, TrendingUp, TrendingDown, 
-  Sparkles, CheckCircle, ArrowRight, Zap, Target 
-} from 'lucide-react';
-import { explainTwin } from '../api';
+import React from 'react';
+import { ArrowRight, Briefcase, CheckCircle2 } from 'lucide-react';
 
-export default function ExplainabilityInspector({ profile, onQuickAddSkill }) {
-  const [explanation, setExplanation] = useState(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let isMounted = true;
-    const fetchExplanation = async () => {
-      setLoading(true);
-      try {
-        const res = await explainTwin(profile);
-        if (isMounted && res.explanation) {
-          setExplanation(res.explanation);
-        }
-      } catch (err) {
-        console.error("Failed to fetch model sensitivity:", err);
-      } finally {
-        if (isMounted) setLoading(false);
-      }
-    };
-
-    fetchExplanation();
-    return () => { isMounted = false; };
-  }, [profile]);
-
-  if (loading || !explanation) {
+export default function ExplainabilityInspector({
+  roleSkillCoverage,
+  knowledgeGraph,
+  onQuickAddSkill
+}) {
+  if (!roleSkillCoverage) {
     return (
       <div className="glass-card" style={{ padding: '40px', textAlign: 'center' }}>
-        <p style={{ color: '#94a3b8' }}>Calculating prototype model sensitivity estimates...</p>
+        <p style={{ color: '#94a3b8' }}>Loading configured role requirements…</p>
       </div>
     );
   }
 
-  const { input_sensitivities, sensitive_skills, what_if_scenarios } = explanation;
+  const skillsById = new Map((knowledgeGraph?.skills || []).map((skill) => [skill.id, skill]));
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      
-      {/* Header Info */}
-      <div className="glass-card" style={{ padding: '24px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      <header className="glass-card" style={{ padding: '24px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <ShieldCheck size={24} color="#10b981" />
-          <div>
-            <h2 style={{ fontSize: '20px', fontWeight: 800, color: '#ffffff' }}>
-              Model Sensitivity Explorer
-            </h2>
-            <p style={{ fontSize: '13px', color: '#94a3b8', marginTop: '2px' }}>
-              One-feature-at-a-time comparisons show how this experimental model score changes when profile inputs are varied. These are not SHAP values, causal effects, or validated placement probabilities.
-            </p>
-          </div>
+          <Briefcase size={22} color="#06b6d4" />
+          <h2 style={{ color: '#ffffff', fontSize: '20px', fontWeight: 800, margin: 0 }}>
+            Role skill gap analysis
+          </h2>
         </div>
-      </div>
+        <p style={{ color: '#94a3b8', fontSize: '13px', lineHeight: 1.55, margin: '8px 0 0' }}>
+          Each comparison lists configured role skill IDs that do or do not appear in your profile. This is a
+          transparent checklist, not an AI judgment, hiring score, or proof of proficiency.
+        </p>
+      </header>
 
-      {/* Feature Contributions Visual Waterfall Grid */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'minmax(340px, 1.4fr) minmax(300px, 1fr)',
-        gap: '24px'
-      }}>
-        
-        {/* Left Column: Model Sensitivity Bars */}
-        <div className="glass-card" style={{ padding: '24px' }}>
-          <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#ffffff', marginBottom: '20px' }}>
-            Input Sensitivity (score points)
-          </h3>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-            {input_sensitivities.map((feat, idx) => {
-              const isPositive = feat.score_delta_points >= 0;
-              const absVal = Math.min(40, Math.abs(feat.score_delta_points));
-              const barWidth = `${(absVal / 40) * 100}%`;
-
-              return (
-                <div key={idx} className="glass-panel" style={{ padding: '14px 16px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                    <div>
-                      <span style={{ fontSize: '13px', fontWeight: 700, color: '#ffffff' }}>{feat.feature}</span>
-                      <span style={{ fontSize: '11px', color: '#818cf8', marginLeft: '8px', fontFamily: 'JetBrains Mono' }}>
-                        [{feat.value}]
-                      </span>
-                    </div>
-                    <span style={{
-                      fontSize: '13px',
-                      fontWeight: 800,
-                      fontFamily: 'JetBrains Mono',
-                      color: isPositive ? '#34d399' : '#f43f5e'
-                    }}>
-                      {isPositive ? `+${feat.score_delta_points}` : feat.score_delta_points} pts
-                    </span>
-                  </div>
-
-                  {/* Diverging Bar */}
-                  <div style={{
-                    width: '100%',
-                    height: '8px',
-                    borderRadius: '4px',
-                    background: 'rgba(255, 255, 255, 0.06)',
-                    position: 'relative',
-                    overflow: 'hidden',
-                    margin: '8px 0'
-                  }}>
-                    <div style={{
-                      width: barWidth,
-                      height: '100%',
-                      borderRadius: '4px',
-                      background: isPositive 
-                        ? 'linear-gradient(90deg, #10b981, #34d399)' 
-                        : 'linear-gradient(90deg, #f43f5e, #fb7185)',
-                      transition: 'width 0.6s ease'
-                    }} />
-                  </div>
-
-                  <p style={{ fontSize: '11px', color: '#94a3b8', margin: '4px 0 0 0' }}>
-                    {feat.insight}
-                  </p>
-                </div>
-              );
-            })}
+      {roleSkillCoverage.length === 0 ? (
+        <div className="glass-card" style={{ padding: '24px', color: '#cbd5e1' }}>
+          No role requirements are configured yet.
+        </div>
+      ) : roleSkillCoverage.map((role) => (
+        <section key={role.role_id} className="glass-card" style={{ padding: '24px' }}>
+          <div style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '12px',
+            flexWrap: 'wrap'
+          }}>
+            <h3 style={{ color: '#ffffff', fontSize: '16px', margin: 0 }}>{role.title}</h3>
+            <span style={{ color: '#38bdf8', fontSize: '12px', fontWeight: 700 }}>
+              {role.matched_skill_count} of {role.required_skill_count} requirements listed
+            </span>
+          </div>
+          <div style={{
+            height: '7px',
+            borderRadius: '4px',
+            background: 'rgba(255,255,255,0.08)',
+            margin: '14px 0 18px',
+            overflow: 'hidden'
+          }}>
+            <div style={{
+              width: `${role.coverage_percent || 0}%`,
+              height: '100%',
+              background: '#6366f1',
+              borderRadius: '4px'
+            }} />
           </div>
 
-          {/* Top Skill Value Drivers */}
-          {sensitive_skills && sensitive_skills.length > 0 && (
-            <div style={{ marginTop: '24px', paddingTop: '20px', borderTop: '1px solid rgba(255, 255, 255, 0.08)' }}>
-              <h4 style={{ fontSize: '14px', fontWeight: 700, color: '#ffffff', marginBottom: '12px' }}>
-                Skills with Visible Score Sensitivity
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '18px' }}>
+            <div>
+              <h4 style={{ color: '#34d399', fontSize: '12px', margin: '0 0 10px' }}>
+                Listed in profile ({role.matched_skill_count})
               </h4>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                {sensitive_skills.map(s => (
-                  <div key={s.skill_id} style={{
-                    background: 'rgba(99, 102, 241, 0.15)',
-                    border: '1px solid rgba(99, 102, 241, 0.3)',
-                    padding: '6px 12px',
-                    borderRadius: '8px',
-                    fontSize: '12px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px'
-                  }}>
-                    <span style={{ color: '#ffffff', fontWeight: 600 }}>{s.skill_name}</span>
-                    <span style={{ color: '#34d399', fontWeight: 700, fontFamily: 'JetBrains Mono' }}>
-                      {s.score_delta_points >= 0 ? '+' : ''}{s.score_delta_points} pts
-                    </span>
-                  </div>
-                ))}
-              </div>
+              {role.matched_skill_ids.length ? (
+                <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '8px' }}>
+                  {role.matched_skill_ids.map((skillId) => (
+                    <li key={skillId} style={{ color: '#cbd5e1', fontSize: '12px', display: 'flex', gap: '7px' }}>
+                      <CheckCircle2 size={14} color="#34d399" />
+                      {skillsById.get(skillId)?.label || skillId}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p style={{ color: '#64748b', fontSize: '12px', margin: 0 }}>No configured requirements listed yet.</p>
+              )}
             </div>
-          )}
-        </div>
 
-        {/* Right Column: What-if scenarios */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-          
-          <div className="glass-card" style={{ padding: '24px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px' }}>
-              <Zap size={18} color="#f59e0b" />
-              <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#ffffff' }}>
-                What-If Scenarios
-              </h3>
-            </div>
-            <p style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '16px' }}>
-              Ranked by change in the prototype model score. Effort estimates are rough heuristics, not measured ROI.
-            </p>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              {what_if_scenarios.map((action, idx) => (
-                <div key={idx} className="glass-panel" style={{
-                  padding: '14px',
-                  borderLeft: '4px solid #6366f1'
-                }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                    <div style={{ fontSize: '13px', fontWeight: 600, color: '#ffffff', maxWidth: '75%' }}>
-                      {action.action}
-                    </div>
-                    <span style={{
-                      fontSize: '13px',
-                      fontWeight: 800,
-                      color: '#34d399',
-                      fontFamily: 'JetBrains Mono'
+            <div>
+              <h4 style={{ color: '#fbbf24', fontSize: '12px', margin: '0 0 10px' }}>
+                Not listed in profile ({role.missing_skill_ids.length})
+              </h4>
+              {role.missing_skill_ids.length ? (
+                <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '8px' }}>
+                  {role.missing_skill_ids.map((skillId) => (
+                    <li key={skillId} style={{
+                      color: '#cbd5e1',
+                      fontSize: '12px',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '8px'
                     }}>
-                      +{action.model_score_delta_points} model-score points
-                    </span>
-                  </div>
-                  <div style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '12px',
-                    fontSize: '11px',
-                    color: '#94a3b8',
-                    marginTop: '8px'
-                  }}>
-                    <span>Rough effort: {action.effort_hours} hours</span>
-                    <span>•</span>
-                    <span style={{ color: '#818cf8', fontWeight: 600 }}>Heuristic score gain/hour: {action.score_gain_per_hour}</span>
-                  </div>
-                </div>
-              ))}
+                      <span>{skillsById.get(skillId)?.label || skillId}</span>
+                      {skillsById.has(skillId) && (
+                        <button
+                          type="button"
+                          onClick={() => onQuickAddSkill(skillId)}
+                          style={{
+                            border: 0,
+                            background: 'none',
+                            color: '#38bdf8',
+                            fontSize: '11px',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            whiteSpace: 'nowrap'
+                          }}
+                        >
+                          Add to profile <ArrowRight size={12} />
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p style={{ color: '#34d399', fontSize: '12px', margin: 0 }}>
+                  Every configured skill ID is listed in the profile.
+                </p>
+              )}
             </div>
           </div>
-
-          {/* Interpretation note */}
-          <div className="glass-card" style={{ padding: '24px', background: 'rgba(6, 182, 212, 0.05)', borderColor: 'rgba(6, 182, 212, 0.2)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-              <Target size={16} color="#06b6d4" />
-              <span style={{ fontSize: '13px', fontWeight: 700, color: '#38bdf8' }}>
-                How to Read These Results
-              </span>
-            </div>
-            <p style={{ fontSize: '12px', color: '#94a3b8', lineHeight: 1.6 }}>
-              These comparisons come from a model trained on synthetic generated records. Changing a profile input does not establish that the real-world outcome would change by the same amount.
-            </p>
-          </div>
-
-        </div>
-
-      </div>
-
+        </section>
+      ))}
     </div>
   );
 }

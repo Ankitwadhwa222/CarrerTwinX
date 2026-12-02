@@ -1,6 +1,4 @@
-"""
-Unit and Integration Test Script for CareerTwinX Core AI Modules
-"""
+"""Manual smoke checks for CareerTwinX backend modules."""
 import sys
 import os
 
@@ -8,8 +6,6 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding='utf-8')
 
 from app.core.knowledge_graph import ckg_engine
-from app.core.predictive_engine import predictive_engine
-from app.core.explainability_engine import explainability_engine
 from app.core.optimizer import path_optimizer
 from app.core.profile_parser import profile_parser
 
@@ -25,7 +21,6 @@ def test_all():
     print(f"Prerequisites for Kubernetes: {prereqs}")
     assert "docker" in prereqs, "Docker should be prerequisite for Kubernetes"
 
-    print("\n--- 2. Testing Predictive Engine ---")
     test_profile = {
         "college_tier": 3,
         "cgpa": 7.8,
@@ -36,20 +31,7 @@ def test_all():
         "project_complexity": 6.0,
         "skills": ["java", "spring_boot", "sql_relational", "dsa_basics", "dsa_trees_graphs", "docker"]
     }
-    pred = predictive_engine.predict(test_profile)
-    print(f"Experimental model score: {pred['tier1_placement_probability']}%")
-    print(f"Illustrative salary range: {pred['salary_range']['formatted']}")
-    print(f"Heuristic role-match scores: {pred['role_suitability']}")
-    assert 0 <= pred['tier1_placement_probability'] <= 100
-
-    print("\n--- 3. Testing Model Sensitivity Comparisons ---")
-    explanation = explainability_engine.explain_profile(test_profile)
-    print(f"Calculated {len(explanation['input_sensitivities'])} input comparisons")
-    for feat in explanation['input_sensitivities'][:3]:
-        print(f"  {feat['feature']}: {feat['score_delta_points']} points ({feat['direction']})")
-    assert len(explanation['input_sensitivities']) >= 4
-
-    print("\n--- 4. Testing Constrained Path Optimizer ---")
+    print("\n--- 2. Testing Constrained Path Optimizer ---")
     roadmap = path_optimizer.optimize_roadmap(
         profile=test_profile,
         target_role="Backend Systems Engineer",
@@ -65,7 +47,7 @@ def test_all():
     for m in roadmap['milestones'][:3]:
         print(f"  -> [{m['hours']} hrs] {m['title']}")
 
-    print("\n--- 5. Testing Profile Text Parser ---")
+    print("\n--- 3. Testing Profile Text Parser ---")
     sample_resume = """
     John Doe
     B.Tech Computer Science (CGPA: 8.5)

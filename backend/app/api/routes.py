@@ -12,8 +12,6 @@ import time
 from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from ..core.knowledge_graph import ckg_engine
-from ..core.predictive_engine import predictive_engine
-from ..core.explainability_engine import explainability_engine
 from ..core.optimizer import RoleRequirementsNotFoundError, path_optimizer
 from ..core.profile_parser import (
     MAX_RESUME_PDF_BYTES,
@@ -27,7 +25,6 @@ from ..core.ai_resume_extractor import (
     PROMPT_VERSION,
     get_ai_provider,
 )
-from ..core.market_analytics import market_analytics
 from ..core.auth import (
     JWT_EXPIRY_SECONDS,
     ProfileAccountNotFoundError,
@@ -437,8 +434,6 @@ def get_all_roles():
             "id": r["id"],
             "title": r["title"],
             "category": r["category"],
-            "base_salary_min": r["base_salary_min"],
-            "base_salary_max": r["base_salary_max"],
             "required_skills": req_skills,
             "description": r["description"]
         })
@@ -470,15 +465,6 @@ def create_custom_role(payload: CustomRoleInput):
 
 
 # ----------------------------------------------------
-# Seeded Market Data Endpoint
-# ----------------------------------------------------
-
-@router.get("/analytics/market-intelligence")
-def get_market_intelligence():
-    """Return seeded market fields and a generated illustrative salary curve."""
-    return market_analytics.get_market_intelligence()
-
-
 @router.get("/analytics/job-postings")
 def get_job_postings(limit: int = Query(default=50, ge=1, le=100)):
     """Return active, source-attributed postings and the ingestion freshness state."""
@@ -594,32 +580,56 @@ def get_job_postings(limit: int = Query(default=50, ge=1, le=100)):
 
 
 # ----------------------------------------------------
-# Simulation, XAI, and Optimization Endpoints
+# Candidate Profile and Optimization Endpoints
 # ----------------------------------------------------
 
-@router.post("/twin/simulate")
-def simulate_career_outcomes(profile: StudentProfileInput):
+def _role_skill_coverage(profile_skills: List[str]) -> List[Dict[str, Any]]:
+    connection = get_db()
+    try:
+        rows = connection.execute(
+            """
+            SELECT id, title, required_skills_json
+            FROM career_roles
+            ORDER BY title
+            """
+        ).fetchall()
+    finally:
+        connection.close()
+
+    listed_skills = set(profile_skills)
+    role_coverage = []
+    for row in rows:
+        required = list(dict.fromkeys(json.loads(row["required_skills_json"] or "[]")))
+        matched = [skill_id for skill_id in required if skill_id in listed_skills]
+        missing = [skill_id for skill_id in required if skill_id not in listed_skills]
+        role_coverage.append(
+            {
+                "role_id": row["id"],
+                "title": row["title"],
+                "required_skill_count": len(required),
+                "matched_skill_count": len(matched),
+                "coverage_percent": round(len(matched) / len(required) * 100, 1)
+                if required
+                else None,
+                "matched_skill_ids": matched,
+                "missing_skill_ids": missing,
+            }
+        )
+    return role_coverage
+
+
+@router.post("/twin/profile-overview")
+def get_candidate_profile_overview(profile: StudentProfileInput):
     prof_dict = profile.model_dump()
-    predictions = predictive_engine.predict(prof_dict)
     coverage = ckg_engine.calculate_domain_coverage(prof_dict.get("skills", []))
     eligible_next = ckg_engine.get_eligible_next_skills(prof_dict.get("skills", []))
 
     return {
         "status": "success",
         "profile": prof_dict,
-        "predictions": predictions,
         "domain_coverage": coverage,
-        "eligible_next_skills": eligible_next
-    }
-
-
-@router.post("/twin/explain")
-def explain_career_twin(profile: StudentProfileInput):
-    prof_dict = profile.model_dump()
-    explanation = explainability_engine.explain_profile(prof_dict)
-    return {
-        "status": "success",
-        "explanation": explanation
+        "eligible_next_skills": eligible_next,
+        "role_skill_coverage": _role_skill_coverage(prof_dict.get("skills", [])),
     }
 
 

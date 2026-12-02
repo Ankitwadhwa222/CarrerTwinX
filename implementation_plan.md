@@ -102,11 +102,15 @@ Avoid premature microservices, Kubernetes, a separate vector database, and train
 
 **Progress:** a secret-safe GitHub Actions workflow now runs Python compilation and the isolated backend suite, installs locked frontend dependencies with `npm ci`, and verifies the production build. `.gitignore` prevents local environment files, databases, dependencies, build output, coverage data, and editor metadata from being added to source control. The workflow does not receive or print provider credentials and does not migrate a real database.
 
-## Current prototype facts to keep visible during the rebuild
+**Progress:** removed the synthetic placement/salary model, generated training dataset, model-sensitivity endpoint, and seeded market-statistics/salary-curve endpoint from the active product. The API and UI now show profile skill coverage against configured role requirements, curated learning plans, and attributed Jobicy listings. This prevents synthetic labels and fabricated salary curves from being presented as useful predictions.
+
+**Remaining:** deploy to a selected host, provision and explicitly migrate a PostgreSQL environment, add structured logs/monitoring and backup/restore checks, and validate role requirements/effort estimates with traceable sources and users. The optional AI extraction adapter still requires an operator-configured provider and quality evaluation before production use.
+
+## Current prototype facts
 
 - The backend now uses a SQLAlchemy engine with the PostgreSQL `psycopg2` driver; the checked-in SQLite file is not used by the app.
-- The current placement model is trained from formula-generated synthetic data at startup.
-- Current resume parsing is keyword/regex-based with guessed defaults; market analytics use seeded values and a generated distribution.
-- Current explanation, roadmap, and milestone update implementations do not support all of their SHAP, optimization, or Bayesian claims.
+- No placement probability, salary prediction, model sensitivity, or generated salary-distribution output is exposed.
+- Resume parsing remains keyword/regex-based with guessed defaults. Role requirements, skill prerequisites, and effort estimates are curated seed data rather than a continuously verified corpus.
+- Jobicy ingestion is manual and APAC-filtered, not India-specific; job postings are not representative market statistics.
 
-These are migration targets, not production guarantees. Preserve useful UI and tested behavior while replacing the underlying logic phase by phase.
+These are known limitations, not production guarantees. Continue collecting provenance and evaluation evidence before adding any predictive claims.

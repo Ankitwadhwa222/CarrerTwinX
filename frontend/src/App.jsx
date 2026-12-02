@@ -13,7 +13,7 @@ import AuthModal from './components/AuthModal';
 import { 
   fetchArchetypes, 
   fetchKnowledgeGraph, 
-  simulateTwin,
+  fetchProfileOverview,
   fetchMe,
   saveUserTwinState,
   logoutUser
@@ -44,7 +44,7 @@ export default function App() {
   const [archetypes, setArchetypes] = useState([]);
   const [currentArchetypeId, setCurrentArchetypeId] = useState('');
   const [knowledgeGraph, setKnowledgeGraph] = useState(null);
-  const [selectedTargetRoleForRoadmap, setSelectedTargetRoleForRoadmap] = useState('Backend Systems Engineer');
+  const [selectedTargetRoleForRoadmap, setSelectedTargetRoleForRoadmap] = useState('');
   
   // Modals state
   const [isResumeModalOpen, setIsResumeModalOpen] = useState(false);
@@ -69,7 +69,7 @@ export default function App() {
   });
 
   const [simulationData, setSimulationData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [overviewError, setOverviewError] = useState('');
 
   useEffect(() => {
     try {
@@ -165,16 +165,18 @@ export default function App() {
   useEffect(() => {
     let isMounted = true;
     async function runSim() {
-      setLoading(true);
       try {
-        const res = await simulateTwin(profile);
+        const res = await fetchProfileOverview(profile);
         if (isMounted && res.status === 'success') {
           setSimulationData(res);
+          setOverviewError('');
         }
       } catch (err) {
-        console.error("Simulation error:", err);
-      } finally {
-        if (isMounted) setLoading(false);
+        console.error("Profile overview error:", err);
+        if (isMounted) {
+          setSimulationData(null);
+          setOverviewError(err.message || 'Could not load profile coverage.');
+        }
       }
     }
     runSim();
@@ -303,8 +305,9 @@ export default function App() {
           <DigitalTwinHero
             profile={profile}
             simulationData={simulationData}
+            overviewError={overviewError}
             knowledgeGraph={knowledgeGraph}
-            onNavigateTab={setActiveTab}
+            onSelectRoleForRoadmap={handleRoleSelectFromMarket}
             onQuickAddSkill={handleQuickAddSkill}
           />
         )}
@@ -319,7 +322,8 @@ export default function App() {
 
         {activeTab === 'explainability' && (
           <ExplainabilityInspector
-            profile={profile}
+            roleSkillCoverage={simulationData?.role_skill_coverage}
+            knowledgeGraph={knowledgeGraph}
             onQuickAddSkill={handleQuickAddSkill}
           />
         )}

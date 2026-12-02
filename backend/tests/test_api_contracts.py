@@ -41,7 +41,7 @@ class ProductApiContractTests(unittest.TestCase):
     def tearDown(self):
         self.temp_dir.cleanup()
 
-    def test_roadmap_uses_user_reported_skills_without_score_claims(self):
+    def test_profile_overview_and_roadmap_expose_no_model_predictions(self):
         script = """
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -86,6 +86,25 @@ optimize.assert_called_once_with(
 )
 assert client.post("/api/twin/update-milestone", json={}).status_code == 404
 assert not any("score" in key for key in response.json()["roadmap"])
+overview_response = client.post("/api/twin/profile-overview", json=profile)
+assert overview_response.status_code == 200, overview_response.text
+overview = overview_response.json()
+assert "predictions" not in overview
+assert overview["role_skill_coverage"]
+backend_role = next(
+    role for role in overview["role_skill_coverage"]
+    if role["title"] == "Backend Systems Engineer"
+)
+assert backend_role["matched_skill_count"] + len(backend_role["missing_skill_ids"]) == backend_role["required_skill_count"]
+assert client.post("/api/twin/simulate", json=profile).status_code == 404
+assert client.post("/api/twin/explain", json=profile).status_code == 404
+assert client.get("/api/analytics/market-intelligence").status_code == 404
+roles_response = client.get("/api/roles")
+assert roles_response.status_code == 200
+assert all(
+    "base_salary_min" not in role and "base_salary_max" not in role
+    for role in roles_response.json()["roles"]
+)
 unknown_role_response = client.post("/api/twin/optimize-path", json={
     "profile": profile,
     "target_role": "Unconfigured test role",
@@ -154,7 +173,7 @@ too_many_skills = {
     "cgpa": 8.0,
     "skills": ["skill"] * 101,
 }
-response = client.post("/api/twin/simulate", json=too_many_skills)
+response = client.post("/api/twin/profile-overview", json=too_many_skills)
 assert response.status_code == 422, response.text
 
 oversized_pdf = b"%PDF-" + b"x" * (5 * 1024 * 1024)

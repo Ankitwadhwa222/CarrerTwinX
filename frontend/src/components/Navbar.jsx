@@ -15,11 +15,11 @@ import {
 
 const NAV_ITEMS = [
   { id: 'twin', label: 'Twin' },
-  { id: 'sandbox', label: 'Sandbox' },
-  { id: 'explainability', label: 'Insights' },
+  { id: 'sandbox', label: 'Profile Draft' },
+  { id: 'explainability', label: 'Role Gaps' },
   { id: 'knowledge-graph', label: 'Skills' },
   { id: 'roadmap', label: 'Roadmap' },
-  { id: 'market-analytics', label: 'Market' },
+  { id: 'market-analytics', label: 'Jobs & Roles' },
   { id: 'learning-resources', label: 'Resources' }
 ];
 
