@@ -1,0 +1,51 @@
+name: Jobicy ingestion
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      run_ingestion:
+        description: Confirm that Jobicy listings should be synced now
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jobicy-ingestion
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    if: >-
+      (github.event_name == 'schedule' && vars.CAREERTWIN_JOBICY_INGESTION_ENABLED == 'true') ||
+      (github.event_name == 'workflow_dispatch' && inputs.run_ingestion)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DATABASE_URL: ${{ secrets.CAREERTWIN_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Verify database secret
+        run: |
+          if [ -z "${DATABASE_URL:-}" ]; then
+            echo "::error::Configure the CAREERTWIN_DATABASE_URL repository secret."
+            exit 1
+          fi
+      - name: Install backend dependencies
+        working-directory: backend
+        run: python -m pip install -r requirements.txt
+      - name: Verify ingestion migrations
+        working-directory: backend
+        run: python -c 'from app.core.database import get_database_connection; connection = get_database_connection(); ready = connection.has_table("job_ingestion_runs") and connection.has_table("job_postings"); connection.close(); assert ready, "Apply the backend Alembic migrations before enabling ingestion."'
+      - name: Ingest attributed Jobicy listings
+        working-directory: backend
+        run: python -m app.ingestion.jobicy --region apac --industry engineering --max-pages 5 --count 100

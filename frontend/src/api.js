@@ -72,6 +72,114 @@ export async function fetchJobPostings(limit = 20) {
   return data;
 }
 
+export async function fetchJobSearch(filters = {}) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== '' && value !== null && value !== undefined) params.set(key, String(value));
+  }
+  const res = await fetch(`${API_BASE_URL}/jobs/search?${params.toString()}`);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || 'Failed to search connected job sources');
+  return data;
+}
+
+export async function fetchGitHubPortfolio(username) {
+  const params = new URLSearchParams({ username });
+  const res = await fetch(`${API_BASE_URL}/portfolio/github?${params}`);
+  const data = await res.json();
+  if (!res.ok) {
+    const error = new Error(data.detail || 'Failed to load public GitHub repositories');
+    error.status = res.status;
+    throw error;
+  }
+  return data;
+}
+
+export async function searchIndianLocations(query) {
+  const params = new URLSearchParams({ q: query });
+  const res = await fetch(`${API_BASE_URL}/locations/search?${params}`);
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.detail || 'Failed to search Indian locations');
+  }
+  return data;
+}
+
+export async function fetchJobApplications() {
+  const res = await fetch(`${API_BASE_URL}/auth/job-applications`, {
+    credentials: 'include'
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || 'Failed to load your job tracker');
+  return data;
+}
+
+export async function fetchAccountDataExport() {
+  const res = await fetch(`${API_BASE_URL}/auth/data-export`, {
+    credentials: 'include',
+    cache: 'no-store'
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || 'Failed to export your account data');
+  return data;
+}
+
+export async function deleteAccount(csrfToken) {
+  const res = await fetch(`${API_BASE_URL}/auth/account`, {
+    method: 'DELETE',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': csrfToken
+    },
+    body: JSON.stringify({ confirmation: 'DELETE' })
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || 'Failed to delete your account');
+  return data;
+}
+
+export async function createJobApplication(csrfToken, application) {
+  const res = await fetch(`${API_BASE_URL}/auth/job-applications`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': csrfToken
+    },
+    body: JSON.stringify(application)
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || 'Failed to add job to your tracker');
+  return data;
+}
+
+export async function updateJobApplication(csrfToken, applicationId, updates) {
+  const res = await fetch(`${API_BASE_URL}/auth/job-applications/${encodeURIComponent(applicationId)}`, {
+    method: 'PATCH',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': csrfToken
+    },
+    body: JSON.stringify(updates)
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || 'Failed to update tracked job');
+  return data;
+}
+
+export async function deleteJobApplication(csrfToken, applicationId) {
+  const res = await fetch(`${API_BASE_URL}/auth/job-applications/${encodeURIComponent(applicationId)}`, {
+    method: 'DELETE',
+    credentials: 'include',
+    headers: { 'X-CSRF-Token': csrfToken }
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || 'Failed to remove tracked job');
+  return data;
+}
+
 export async function fetchProfileOverview(profile) {
   const res = await fetch(`${API_BASE_URL}/twin/profile-overview`, {
     method: 'POST',

@@ -7,6 +7,7 @@ import KnowledgeGraphExplorer from './components/KnowledgeGraphExplorer';
 import RoadmapOptimizer from './components/RoadmapOptimizer';
 import MarketIntelligenceView from './components/MarketIntelligenceView';
 import LearningResourceLibrary from './components/LearningResourceLibrary';
+import GitHubPortfolioAnalyzer from './components/GitHubPortfolioAnalyzer';
 import ResumeIngestionModal from './components/ResumeIngestionModal';
 import AuthModal from './components/AuthModal';
 
@@ -18,6 +19,17 @@ import {
   saveUserTwinState,
   logoutUser
 } from './api';
+
+const createDefaultProfile = () => ({
+  college_tier: 3,
+  cgpa: 7.8,
+  dsa_problems: 160,
+  github_repos: 4,
+  github_commits: 180,
+  internships: 0,
+  project_complexity: 5.0,
+  skills: ["java", "dsa_basics", "dsa_trees_graphs", "sql_relational", "linux_git", "spring_boot"]
+});
 
 export default function App() {
   const [theme, setTheme] = useState(() => {
@@ -57,16 +69,7 @@ export default function App() {
   const [authAlert, setAuthAlert] = useState(null);
 
   // Active Student Digital Twin Profile State
-  const [profile, setProfile] = useState({
-    college_tier: 3,
-    cgpa: 7.8,
-    dsa_problems: 160,
-    github_repos: 4,
-    github_commits: 180,
-    internships: 0,
-    project_complexity: 5.0,
-    skills: ["java", "dsa_basics", "dsa_trees_graphs", "sql_relational", "linux_git", "spring_boot"]
-  });
+  const [profile, setProfile] = useState(createDefaultProfile);
 
   const [simulationData, setSimulationData] = useState(null);
   const [overviewError, setOverviewError] = useState('');
@@ -234,6 +237,18 @@ export default function App() {
     }
   };
 
+  const handleAccountDeleted = () => {
+    setUser(null);
+    setCsrfToken(null);
+    setProfile(createDefaultProfile());
+    setCurrentArchetypeId('');
+    setSelectedTargetRoleForRoadmap('');
+    setAuthAlert({
+      type: 'success',
+      message: 'Your account and associated data have been deleted.'
+    });
+  };
+
   const handleSaveTwin = async () => {
     if (!user) {
       setIsAuthModalOpen(true);
@@ -349,10 +364,21 @@ export default function App() {
         {activeTab === 'market-analytics' && (
           <MarketIntelligenceView
             onSelectRoleForRoadmap={handleRoleSelectFromMarket}
+             onAccountDeleted={handleAccountDeleted}
+            user={user}
+            csrfToken={csrfToken}
+            onOpenAuthModal={() => setIsAuthModalOpen(true)}
           />
         )}
 
         {activeTab === 'learning-resources' && <LearningResourceLibrary />}
+
+        {activeTab === 'portfolio-proof' && (
+          <GitHubPortfolioAnalyzer
+            profile={profile}
+            knowledgeGraph={knowledgeGraph}
+          />
+        )}
       </main>
 
       {/* Footer */}

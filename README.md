@@ -1,197 +1,74 @@
-# CareerTwinX — Career Planning Prototype
+# CareerTwinX — 5-Minute Evaluation Pitch
 
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-green.svg)](https://fastapi.tiangolo.com/)
-[![React](https://img.shields.io/badge/React-18-cyan.svg)](https://reactjs.org/)
+- **Live app:** https://careertwinx-web.onrender.com/
+- **API status:** https://careertwinx-api.onrender.com/api/health
+- **Source code:** https://github.com/Ankitwadhwa222/CarrerTwinX
 
-CareerTwinX is a React and FastAPI prototype for managing a candidate profile, comparing listed skills with curated role requirements, browsing source-attributed job listings, and building prerequisite-aware learning plans. It does not expose placement probabilities or salary predictions: earlier synthetic-model outputs were removed because they were not trained or validated on real career outcomes.
+## Five-minute pitch and demo
 
----
+### 0:00–0:35 | The problem
 
-### Theme
+**Say:** “Early-career candidates often know what role they want, but not which skills to build next. CareerTwinX turns a candidate profile into visible role gaps and a practical learning plan.”
 
-The navbar includes a sun/moon switch for dark and light modes. The selection is
-saved in browser local storage, and the first visit follows the operating-system
-color preference. Theme application is global across dashboard panels, modals,
-forms, and navigation.
+**Then open:** **Twin** — introduce the profile overview.
 
-## Prototype Components & Current Behavior
+### 0:35–1:15 | Build a candidate profile
 
-```
-+---------------------------------------------------------------------------------------+
-|                                    CAREERTWINX                                        |
-+---------------------------------------------------------------------------------------+
-|  1. Resume Parsing       --> Keyword/regex extraction into an editable profile        |
-|  2. Knowledge Graph      --> Seeded skill prerequisites and role profiles              |
-|  3. Profile Overview     --> Count listed skills against configured role requirements  |
-|  4. Role Gap Analysis    --> Show required skill IDs missing from the candidate profile|
-|  5. Learning Roadmap     --> Prerequisite-aware skill gaps within an hour budget        |
-|  6. Progress Reports     --> Optional self-reported progress; never changes profile data|
-|  7. Authentication       --> Email/password and provider-based OAuth flows             |
-|  8. Interactive Web App  --> Profile controls, graph, and draft comparison (React)     |
-+---------------------------------------------------------------------------------------+
-```
+**Say:** “Candidates can start with a sample profile or import resume text or a PDF. The parser suggests skills, and the candidate can review and edit them; it does not claim to verify ability.”
 
-### 1. Career Knowledge Graph (CKG)
-A seeded graph currently contains **36 skills** across Languages, DSA, Backend, Frontend, DevOps, and AI/ML. Its prerequisite data is hand-curated seed content, not an ingested or continuously verified skills corpus.
+**Then open:** **Resume** — demonstrate with a sanitized sample, then show **Profile Draft**. Avoid uploading a real personal resume during a public evaluation.
 
-Authenticated profile saves update the compatibility `users.twin_state` record and create a normalized candidate-profile revision with linked skill IDs. Re-saving an unchanged profile reuses its latest revision; unknown skill IDs are rejected. Signed-in roadmap checkmarks append timestamped `user_reported` or `withdrawn` events, scoped to the account and protected by CSRF/origin checks. Reports may include bounded optional text evidence (maximum 500 characters) and are linked to the latest saved profile revision when available. The Roadmap view lists saved history and supports account-scoped deletion of individual events or confirmed deletion of the complete history. These are self-reports, not independently verified evidence; anonymous checkmarks remain session-only.
+### 1:15–2:00 | Understand role gaps
 
-### 2. Authentication & OAuth 2.0
-Email/password registration (PBKDF2-HMAC-SHA256), signed JWT sessions in HttpOnly cookies, CSRF-protected profile writes, Google/GitHub OAuth code exchange, and PostgreSQL-backed profile saving are implemented. Cookie security and SameSite behavior are configurable; use Secure cookies behind HTTPS in deployment. This prototype is not a production identity system.
+**Say:** “The app compares listed skills with the selected role’s configured requirements. It shows what is present and what is missing, rather than inventing a hiring score.”
 
-### 3. Profile Overview & Role Gap Analysis
-The overview compares skills listed in a candidate profile with configured role-skill IDs and graph categories. These are descriptive counts over curated requirements, not hiring fit or proficiency verification. Numeric profile fields do not produce outcome estimates.
+**Then open:** **Role Gaps**, followed by **Skills** to show the skill graph and prerequisites.
 
-### 4. Constraint-Aware Learning Plan
-Builds a prerequisite-aware sequence from role skill requirements and the seeded skill graph, constrained by the user-provided study-hour budget. Persisted progress reports can mark skills as self-reported complete and remove them from future plans. Effort estimates and role requirements are curated inputs, not measured outcomes or an optimal schedule.
+### 2:00–2:50 | Make a feasible plan
 
-### 5. Progress Reports
-Roadmap checkmarks create optional self-reported progress events for signed-in users. They do not mutate profile skills or imply independent verification. Users can withdraw individual reports or delete their history.
+**Say:** “The roadmap orders missing skills around prerequisites and the candidate’s available study hours. Progress is recorded as self-reported, not independently verified, and can be reviewed or deleted.”
 
-### Current limitations
-- No placement or compensation prediction is exposed; generated synthetic outcome labels and their model outputs were removed. Role requirements and effort estimates remain curated seed data, not a verified labor-market taxonomy.
-- The app no longer displays seeded market statistics or illustrative salary curves. Jobicy APAC listings are source-attributed but are not a representative labor-market sample.
-- Jobicy listings are fetched only when the ingestion command is run. The feed filter is APAC, not India-specific; active listings are checked against Jobicy's status endpoint, and the interface reports whether the last successful sync is older than 24 hours.
-- Resume parsing uses keyword/regex heuristics and accepts PDFs up to 5 MB/50 pages or pasted text up to 50,000 characters. Optional AI skill extraction requires explicit user consent.
-- Roadmap requirements, skill prerequisites, and effort estimates are seeded/curated; completion reports are self-reported, not independently verified.
-- Profile saves create migration-managed candidate-profile revisions and linked skill snapshots. Signed-in roadmap reports persist as self-reported events with optional short text evidence; they are not proof of completion and do not support attached evidence files.
+**Then open:** **Roadmap** — show the time budget, planned skills, and progress history.
 
-### Source-attributed job listings (Phase 2)
+### 2:50–3:15 | Find learning resources
 
-The first ingestion adapter uses the [Jobicy public API](https://jobicy.com/jobs-rss-feed), filtered to APAC engineering roles. India is not a supported location filter in this source, so APAC results should not be read as India-specific. The feed is recent and remote-focused, not a complete job market or compensation dataset.
+**Say:** “CareerTwinX connects skills to a searchable catalog of 41 learning links, so a gap can lead to a next step.”
 
-After applying database migrations, run one ingestion manually from `backend`:
+**Then open:** **Resources** — search or filter the catalog.
 
-```bash
-python -m alembic upgrade head
-python -m app.ingestion.jobicy
-```
+### 3:15–3:55 | Connect skills to project evidence
 
-By default, the command fetches one page of up to 100 listings. Use `--max-pages N` to fetch more pages (maximum 10), or `--region` and `--industry` to select documented Jobicy filters. The importer enforces at least one hour between provider syncs, checks listing status in batches, and reports failures instead of marking them successful. Closed and unknown listings are excluded from active results. The API and Jobs & Roles view link to each original Jobicy listing and visibly show attribution and data freshness. There is no scheduled worker yet; run the command periodically to refresh the feed. Review the [Jobicy API terms and usage guidance](https://jobicy.com/jobs-rss-feed) before changing this integration.
+**Say:** “Portfolio Proof Map compares skills in the candidate profile with signals in their public GitHub repositories. Each match links back to a project. These metadata signals help organize a portfolio; they do not prove skill proficiency.”
 
-### Searchable learning-resource catalog
+**Then open:** **Proof Map** — enter a public GitHub username and inspect a repository-level signal. GitHub’s free unauthenticated API requires no token; the app reads metadata only, does not clone or save repositories, and is subject to GitHub rate limits.
 
-The app also exposes `GET /api/learning-resources` for searching the existing
-per-skill resource links. Results can be filtered with `q`, `skill_id`,
-`resource_type`, and a bounded `limit`. Migration `0004_learning_resource_catalog`
-normalizes those link records and their skill associations and backfills links
-already present in `skills.resources_json`. The catalog stores metadata and
-HTTPS source URLs only; it does not fetch or retain source-page content. Links
-are seeded references whose current availability, licensing, and instructional
-quality have not been independently verified. Run `python -m alembic upgrade
-head` before opening the Learning Resources tab.
+### 3:55–4:30 | Explain the engineering
 
-### Optional AI-assisted resume skill extraction
+**Say:** “The frontend uses React and Vite. The API uses FastAPI, SQLAlchemy, Alembic, and PostgreSQL. Profile saves are account-scoped; authentication uses secure cookies and CSRF checks. The backend test suite and production frontend build pass.”
 
-The existing local keyword/regex parser remains available. A separate
-AI-assisted skill extraction action is available for pasted text when the
-server operator configures `CAREERTWIN_LLM_API_KEY` and
-`CAREERTWIN_LLM_MODEL` (and, optionally, `CAREERTWIN_LLM_BASE_URL`). The
-adapter uses an OpenAI-compatible chat-completions endpoint over HTTPS; plain
-HTTP is accepted only for a provider on loopback. AI use requires an
-authenticated session, CSRF validation, explicit consent for the exact pasted
-text, and is limited to five requests per user per hour per backend process.
+**Then open:** the API status link above or the GitHub repository.
 
-The model may return only skill IDs from the current graph and short evidence
-quotes. The backend checks each quote against the submitted text; any
-unsupported item fails the extraction. Results are not stored or applied
-automatically. The user must review each quote and choose skills before they
-are added to the in-memory profile. The provider receives the resume text, so
-review the provider's privacy and retention terms and remove sensitive details
-before consenting. Without provider configuration, this feature stays disabled;
-the existing local parser does not send text to an AI service.
+### 4:30–5:00 | Close honestly
 
----
+**Say:** “CareerTwinX focuses on transparent planning, not unsupported placement or salary predictions. Its current requirements and effort estimates are curated starting points; they need validation against trusted data and user feedback.”
 
-## 🚀 Quick Start Guide
+**Then open:** **Future enhancements** below.
 
-### Prerequisites
-- Python 3.10+
-- Node.js 18+
+## Future enhancements
 
-Before starting the backend, copy `backend/.env.example` to `backend/.env`,
-configure PostgreSQL, and set a unique `CAREERTWIN_JWT_SECRET` generated with
-the documented command. For social sign-in, configure
-`GOOGLE_REDIRECT_URI` / `GITHUB_REDIRECT_URI` to the callback URLs registered
-with each OAuth provider. Set `FRONTEND_URL` and `CAREERTWIN_CORS_ORIGINS` for
-the deployed frontend origin. Set `CAREERTWIN_COOKIE_SECURE=true` for HTTPS
-deployments. Prefer frontend and API hosts under the same site; cross-site
-cookies require `CAREERTWIN_COOKIE_SAMESITE=none` and may still be restricted by
-browser third-party-cookie policies. Never commit `.env` or generated secrets.
+- Enable and monitor scheduled Jobicy ingestion; configure the optional Adzuna India job-search provider.
+- Enable optional, consent-based AI resume skill suggestions after configuring a provider and evaluating its results.
+- Validate role requirements, prerequisites, effort estimates, and learning links against traceable sources.
+- Complete end-to-end Google and GitHub sign-in testing; add monitoring, backups, and restore checks.
 
-### 1. Run the Backend API
-```bash
-cd backend
-pip install -r requirements.txt
-python -m alembic upgrade head
-python -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
-```
-API will be live at: `http://127.0.0.1:8000` (Swagger docs at `/docs`)
-Configure PostgreSQL through `DATABASE_URL` (or the `PG*` variables) before running migrations.
+## Demo notes
 
-### Automated validation
-
-The checked-in GitHub Actions workflow runs Python compilation and the isolated
-backend test suite, then installs frontend dependencies with `npm ci` and runs
-a production Vite build. The workflow does not receive database credentials,
-OAuth secrets, or AI provider keys, and it does not run migrations against a
-real PostgreSQL database.
-
-### 2. Run the React Frontend
-```bash
-cd frontend
-npm install
-npm run dev
-```
-Frontend will be live at: `http://localhost:5173`
-
----
-
-## 📂 Project Structure
-
-```
-CareerTwinX/
-├── backend/
-│   ├── app/
-│   │   ├── api/
-│   │   │   └── routes.py              # FastAPI REST endpoints
-│   │   ├── ingestion/
-│   │   │   └── jobicy.py              # Jobicy API adapter and repeatable ingestion
-│   │   └── core/
-│   │       ├── database.py            # SQLAlchemy engine and connection adapter
-│   │       ├── models.py              # SQLAlchemy database schema
-│   │       ├── knowledge_graph.py     # Skill DAG & prerequisite engine
-│   │       ├── optimizer.py           # Prerequisite-aware heuristic roadmap
-│   │       
-│   │       ├── profile_parser.py      # Heuristic PDF/text resume parser
-│   │       ├── ai_resume_extractor.py # Opt-in, evidence-checked AI skill extraction
-│   │       └── learning_resources.py  # Normalization for searchable source links
-│   ├── main.py                        # FastAPI entrypoint
-│   ├── alembic/                       # Versioned database migrations
-│   ├── test_engine.py                 # Backend unit & integration tests
-│   ├── tests/                         # Isolated auth, API, migration, ingestion tests
-│   └── requirements.txt
-├── frontend/
-│   ├── src/
-│   │   ├── components/
-│   │   │   ├── Navbar.jsx             # Cyber navigation & archetypes
-│   │   │   ├── DigitalTwinHero.jsx    # Profile and role-skill coverage
-│   │   │   ├── SimulationSandbox.jsx  # Candidate profile draft comparison
-│   │   │   ├── ExplainabilityInspector.jsx # Transparent role requirement gaps
-│   │   │   ├── KnowledgeGraphExplorer.jsx  # Visual DAG node explorer
-│   │   │   ├── RoadmapOptimizer.jsx   # Skill-gap plan and self-reported progress
-│   │   │   └── ResumeIngestionModal.jsx # Resume parser and review-first AI skills
-│   │   ├── api.js                     # Backend API client
-│   │   ├── App.jsx                    # Root React dashboard
-│   │   ├── main.jsx
-│   │   └── index.css                  # Glassmorphism dark aesthetic
-│   ├── package.json
-│   └── vite.config.js
-└── research_paper_framework.md        # Research proposal; methods are not all implemented
-```
-
----
-
-## Technology
-Built with open-source tools including Scikit-learn, NetworkX, FastAPI, React, Vite, Recharts, and PyPDF. Core features do not require an AI API key; the optional resume skill extraction can call the operator-configured OpenAI-compatible provider after explicit user consent.
+- **Jobs & Roles** refreshes results on entry and filter changes. Browser location permission can preselect a nearby city when the detected country is India; if unavailable, use the location autocomplete, which sends the typed place query to Geoapify with an India-only country filter. Approximate coordinates rounded to about 1 km are sent to OpenStreetMap Nominatim for reverse geocoding. Configure backend `GEOAPIFY_API_KEY` for place suggestions. Jobicy is an APAC source with no radius-search support, so only listings that explicitly identify India are displayed and ambiguous/global locations are excluded. Adzuna searches India via its India endpoint; radius results require `ADZUNA_APP_ID` and `ADZUNA_APP_KEY`. The salary threshold applies to Adzuna only.
+- LinkedIn and Naukri are outbound search shortcuts, not imported listings or API integrations. Job results link to the original provider; the application tracker is account-scoped. Signed-in users can download their profile revisions, progress evidence, job applications, and private notes as JSON.
+- The signed-in application tracker shows personal status counts, a response rate based on submitted applications, and follow-up suggestions for applications left in Applied for at least 14 days. These are calculated from user-managed tracker data, not market benchmarks.
+- **Proof Map** compares current profile skills with language, topic, repository-name, and description signals in up to 100 recently pushed public GitHub repositories. It uses GitHub’s free unauthenticated public API (no API key), reads metadata only, and links signals to their repositories. It does not inspect source code or verify proficiency; missing metadata matches do not mean a candidate lacks a skill. GitHub rate limits apply.
+- Jobicy scheduled runs stay disabled until configured with a database secret and enable flag; manual runs require explicit confirmation.
+- The local workspace includes the expanded job-discovery hub, account-scoped application tracker and insights, JSON account-data export, self-service account deletion, and **Proof Map**. These changes are not in the hosted demo until deployed.
+- AI skill extraction is currently disabled until a provider key and model are configured.
+- Google and GitHub callback-to-session flows are tested locally with mocked provider responses; live sign-in with the real providers is not verified. Demonstrate email/password login unless you have personally verified it.
+- Placement and salary predictions were intentionally removed because the project has no validated career-outcome dataset.

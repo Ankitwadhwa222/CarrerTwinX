@@ -94,9 +94,10 @@ class InitialMigrationTests(unittest.TestCase):
                 "job_postings",
                 "learning_resources",
                 "skill_learning_resources",
+                "job_applications",
             }.issubset(tables)
         )
-        self.assertEqual(version, "0004_learning_resource_catalog")
+        self.assertEqual(version, "0005_job_applications")
         profile_columns = {
             column["name"] for column in inspect(self.engine).get_columns("candidate_profiles")
         }

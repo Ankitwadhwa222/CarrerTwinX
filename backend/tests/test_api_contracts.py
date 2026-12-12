@@ -48,6 +48,7 @@ from fastapi.testclient import TestClient
 from unittest.mock import patch
 from app.api.routes import path_optimizer, router
 from app.core.knowledge_graph import ckg_engine
+from app.ingestion.github_portfolio import GitHubPortfolioError
 
 app = FastAPI()
 app.include_router(router)
@@ -111,6 +112,38 @@ unknown_role_response = client.post("/api/twin/optimize-path", json={
 })
 assert unknown_role_response.status_code == 404, unknown_role_response.text
 assert "No skill requirements" in unknown_role_response.json()["detail"]
+
+github_data = {
+    "status": "success",
+    "username": "octocat",
+    "profile_url": "https://github.com/octocat",
+    "repositories_returned": 1,
+    "repository_limit": 100,
+    "repositories": [],
+}
+with patch(
+    "app.api.routes.fetch_public_github_repositories",
+    return_value=github_data,
+) as fetch_github:
+    github_response = client.get(
+        "/api/portfolio/github", params={"username": "octocat"}
+    )
+assert github_response.status_code == 200, github_response.text
+assert github_response.json() == github_data
+assert github_response.headers["cache-control"] == "public, max-age=300"
+fetch_github.assert_called_once_with("octocat")
+invalid_github_username = client.get(
+    "/api/portfolio/github", params={"username": "two--hyphens"}
+)
+assert invalid_github_username.status_code == 422
+with patch(
+    "app.api.routes.fetch_public_github_repositories",
+    side_effect=GitHubPortfolioError("Rate limit reached.", 429),
+):
+    limited_github_response = client.get(
+        "/api/portfolio/github", params={"username": "octocat"}
+    )
+assert limited_github_response.status_code == 429
 
 target_skill = next(
     skill_id for skill_id in ckg_engine.graph

@@ -237,3 +237,36 @@ class JobPosting(Base):
     ingestion_run_id: Mapped[str | None] = mapped_column(
         ForeignKey("job_ingestion_runs.id", ondelete="SET NULL")
     )
+
+
+class JobApplication(Base):
+    __tablename__ = "job_applications"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "source_provider",
+            "source_job_id",
+            name="uq_job_application_user_source",
+        ),
+        Index("ix_job_applications_user_status", "user_id", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    source_provider: Mapped[str] = mapped_column(
+        String(50), nullable=False, server_default=text("'manual'")
+    )
+    source_job_id: Mapped[str | None] = mapped_column(String(100))
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    company_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    location: Mapped[str | None] = mapped_column(String(255))
+    source_url: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, server_default=text("'saved'")
+    )
+    applied_at: Mapped[float | None] = mapped_column(Float)
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[float] = mapped_column(Float, nullable=False)
+    updated_at: Mapped[float] = mapped_column(Float, nullable=False)

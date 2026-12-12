@@ -8,10 +8,16 @@ from sqlalchemy.engine import Connection, Engine, URL, make_url
 
 
 def load_env_file() -> None:
-    backend_dir = Path(__file__).resolve().parents[1]
+    app_dir = Path(__file__).resolve().parents[1]
+    backend_dir = app_dir.parent
     project_dir = backend_dir.parent
 
-    for env_path in (backend_dir / ".env", project_dir / ".env"):
+    for env_path in (
+        backend_dir / ".env.local",
+        app_dir / ".env",
+        backend_dir / ".env",
+        project_dir / ".env",
+    ):
         if not env_path.is_file():
             continue
         with env_path.open("r", encoding="utf-8") as env_file:

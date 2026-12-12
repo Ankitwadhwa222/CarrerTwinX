@@ -2,14 +2,16 @@
 from typing import Dict, List, Any, Literal, Optional
 import hmac
 import logging
+import re
 import secrets
 from fastapi import APIRouter, UploadFile, File, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
 import urllib.parse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 import json
 import time
-from sqlalchemy.exc import OperationalError, ProgrammingError
+from datetime import datetime, timezone
+from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
 
 from ..core.knowledge_graph import ckg_engine
 from ..core.optimizer import RoleRequirementsNotFoundError, path_optimizer
@@ -33,6 +35,17 @@ from ..core.auth import (
     get_db,
 )
 from ..core.settings import get_cors_origins, get_session_cookie_settings
+from ..ingestion.adzuna import (
+    ADZUNA_DOCS_URL,
+    ADZUNA_URL,
+    AdzunaClient,
+    AdzunaSearchError,
+)
+from ..ingestion.geoapify import GeoapifyClient, GeoapifySearchError
+from ..ingestion.github_portfolio import (
+    GitHubPortfolioError,
+    fetch_public_github_repositories,
+)
 from ..ingestion.jobicy import JOBICY_DOCS_URL, JOBICY_URL, PROVIDER
 
 router = APIRouter(prefix="/api")
@@ -195,11 +208,64 @@ class StudentProfileInput(BaseModel):
 class SaveTwinInput(BaseModel):
     twin_state: StudentProfileInput
 
+
+class AccountDeletionInput(BaseModel):
+    confirmation: Literal["DELETE"]
+
+
 class ProgressEventInput(BaseModel):
     milestone_id: str = Field(min_length=1, max_length=100)
     milestone_type: str = Field(min_length=1, max_length=50)
     status: Literal["user_reported", "withdrawn"]
     evidence_text: Optional[str] = Field(default=None, max_length=500)
+
+JobApplicationStatus = Literal[
+    "saved", "applied", "interviewing", "offer", "rejected", "withdrawn"
+]
+JobApplicationSource = Literal["manual", "jobicy", "adzuna"]
+
+
+class JobApplicationCreateInput(BaseModel):
+    title: str = Field(min_length=1, max_length=255)
+    company_name: str = Field(min_length=1, max_length=255)
+    location: Optional[str] = Field(default=None, max_length=255)
+    source_url: Optional[str] = Field(default=None, max_length=2048)
+    source_provider: JobApplicationSource = "manual"
+    source_job_id: Optional[str] = Field(default=None, max_length=100)
+    status: JobApplicationStatus = "saved"
+    notes: Optional[str] = Field(default=None, max_length=2000)
+
+    @field_validator("title", "company_name")
+    @classmethod
+    def strip_required_text(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("This field cannot be blank.")
+        return value
+
+    @field_validator("source_url")
+    @classmethod
+    def validate_source_url(cls, value: Optional[str]) -> Optional[str]:
+        if value is None or not value.strip():
+            return None
+        value = value.strip()
+        parsed = urllib.parse.urlsplit(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("Job links must use http or https.")
+        return value
+
+
+class JobApplicationUpdateInput(BaseModel):
+    status: Optional[JobApplicationStatus] = None
+    notes: Optional[str] = Field(default=None, max_length=2000)
+
+    @field_validator("status")
+    @classmethod
+    def reject_null_status(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            raise ValueError("Status cannot be null.")
+        return value
+
 
 class PathOptimizationInput(BaseModel):
     profile: StudentProfileInput
@@ -336,6 +402,21 @@ def get_knowledge_graph():
         "skills": ckg_engine.get_all_skills(),
         "dependencies": ckg_engine.get_all_edges()
     }
+
+
+@router.get("/portfolio/github")
+def get_github_portfolio(
+    response: Response,
+    username: str = Query(min_length=1, max_length=39),
+):
+    try:
+        portfolio = fetch_public_github_repositories(username)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    except GitHubPortfolioError as error:
+        raise HTTPException(status_code=error.status_code, detail=str(error)) from error
+    response.headers["Cache-Control"] = "public, max-age=300"
+    return portfolio
 
 
 @router.get("/learning-resources")
@@ -577,6 +658,549 @@ def get_job_postings(limit: int = Query(default=50, ge=1, le=100)):
         },
         "jobs": jobs,
     }
+
+
+def _job_date_timestamp(value: Optional[str]) -> float:
+    if not value:
+        return 0
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.timestamp()
+    except ValueError:
+        return 0
+
+
+def _is_india_location(location: str) -> bool:
+    return bool(re.search(r"\bindia\b", location, re.IGNORECASE))
+
+
+@router.get("/locations/search")
+def search_indian_locations(
+    q: str = Query(min_length=2, max_length=100),
+):
+    client = GeoapifyClient()
+    if not client.configured:
+        raise HTTPException(
+            status_code=503,
+            detail="Configure GEOAPIFY_API_KEY to search Indian locations.",
+        )
+    try:
+        locations = client.autocomplete(q)
+    except GeoapifySearchError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+    return {
+        "country_code": "in",
+        "count": len(locations),
+        "locations": locations,
+    }
+
+
+@router.get("/jobs/search")
+def search_jobs(
+    q: str = Query(default="", max_length=100),
+    location: str = Query(default="", max_length=100),
+    radius_km: int = Query(default=25, ge=1, le=100),
+    days_old: int = Query(default=30, ge=1, le=365),
+    employment_type: Literal["all", "full_time", "part_time", "contract"] = "all",
+    minimum_salary: Optional[int] = Query(default=None, ge=0, le=100_000_000),
+    limit: int = Query(default=20, ge=1, le=50),
+):
+    """Search supported job feeds; provider results are never silently represented as complete."""
+    query = q.strip()
+    place = location.strip()
+    feed = get_job_postings(limit=limit)
+    cutoff = time.time() - days_old * 24 * 60 * 60
+    jobicy_jobs = []
+    for item in feed["jobs"]:
+        searchable = " ".join(
+            [
+                item["title"],
+                item["company_name"],
+                item.get("excerpt") or "",
+                " ".join(item.get("industries") or []),
+            ]
+        ).casefold()
+        if query and query.casefold() not in searchable:
+            continue
+        job_location = item.get("location") or ""
+        if not _is_india_location(job_location):
+            continue
+        if place and place.casefold() not in job_location.casefold():
+            if not any(term in job_location.casefold() for term in ("remote", "anywhere")):
+                continue
+        if _job_date_timestamp(item.get("published_at")) < cutoff:
+            continue
+        employment_types = " ".join(item.get("employment_types") or []).casefold()
+        if employment_type == "full_time" and not any(
+            term in employment_types for term in ("full-time", "full time")
+        ):
+            continue
+        if employment_type == "part_time" and not any(
+            term in employment_types for term in ("part-time", "part time")
+        ):
+            continue
+        if employment_type == "contract" and "contract" not in employment_types:
+            continue
+        if minimum_salary is not None:
+            continue
+        jobicy_jobs.append(
+            {
+                "id": str(item["id"]),
+                "source_provider": "jobicy",
+                "source_name": "Jobicy",
+                "title": item["title"],
+                "company_name": item["company_name"],
+                "location": job_location,
+                "source_url": item["url"],
+                "description": item.get("excerpt") or "",
+                "published_at": item.get("published_at"),
+                "employment_type": ", ".join(item.get("employment_types") or [])
+                or "Not specified",
+            }
+        )
+
+    adzuna_client = AdzunaClient()
+    if not adzuna_client.configured:
+        adzuna_jobs = []
+        adzuna_source_status = "configuration_required"
+        adzuna_message = (
+            "Configure ADZUNA_APP_ID and ADZUNA_APP_KEY to enable India-wide "
+            "city and radius search."
+        )
+    else:
+        try:
+            adzuna_jobs = adzuna_client.search(
+                query=query,
+                location=place,
+                distance_km=radius_km,
+                max_days_old=days_old,
+                minimum_salary=minimum_salary,
+                employment_type=employment_type,
+                count=limit,
+            )
+            adzuna_source_status = "ready"
+            adzuna_message = None
+        except AdzunaSearchError as error:
+            logger.exception("Adzuna job search failed.")
+            adzuna_jobs = []
+            adzuna_source_status = "unavailable"
+            adzuna_message = str(error)
+
+    jobs = sorted(
+        [*jobicy_jobs, *adzuna_jobs],
+        key=lambda item: _job_date_timestamp(item.get("published_at")),
+        reverse=True,
+    )[:limit]
+    jobicy_message = (
+        "Only Jobicy listings whose location explicitly identifies India are shown. "
+        "Ambiguous/global locations are excluded; this APAC feed does not support "
+        "radius filtering."
+    )
+    if minimum_salary is not None:
+        jobicy_message += (
+            " Minimum salary filtering applies only to Adzuna because Jobicy "
+            "salary currencies and pay periods vary."
+        )
+
+    return {
+        "status": "success",
+        "count": len(jobs),
+        "filters": {
+            "query": query,
+            "country_code": "in",
+            "location": place,
+            "radius_km": radius_km if place else None,
+            "days_old": days_old,
+            "employment_type": employment_type,
+            "minimum_salary": minimum_salary,
+        },
+        "sources": [
+            {
+                "provider": "adzuna",
+                "name": "Adzuna",
+                "status": adzuna_source_status,
+                "count": len(adzuna_jobs),
+                "attribution_url": ADZUNA_URL,
+                "documentation_url": ADZUNA_DOCS_URL,
+                "location_search_supported": True,
+                "radius_search_supported": True,
+                "message": adzuna_message,
+            },
+            {
+                "provider": "jobicy",
+                "name": "Jobicy",
+                "status": feed["data_status"],
+                "count": len(jobicy_jobs),
+                "attribution_url": JOBICY_URL,
+                "documentation_url": JOBICY_DOCS_URL,
+                "region": "APAC",
+                "radius_search_supported": False,
+                "message": jobicy_message,
+            },
+        ],
+        "jobs": jobs,
+    }
+
+
+@router.get("/auth/job-applications")
+def get_job_applications(request: Request, response: Response):
+    user_id = _session_user_id(request)
+    response.headers["Cache-Control"] = "no-store"
+    connection = get_db()
+    try:
+        rows = connection.execute(
+            """
+            SELECT id, source_provider, source_job_id, title, company_name,
+                   location, source_url, status, applied_at, notes,
+                   created_at, updated_at
+            FROM job_applications
+            WHERE user_id = :user_id
+            ORDER BY updated_at DESC, created_at DESC
+            """,
+            {"user_id": user_id},
+        ).fetchall()
+    finally:
+        connection.close()
+    return {"status": "success", "applications": [dict(row) for row in rows]}
+
+
+@router.post("/auth/job-applications", status_code=201)
+def create_job_application(
+    payload: JobApplicationCreateInput, request: Request, response: Response
+):
+    _require_allowed_origin(request)
+    _require_csrf_token(request)
+    user_id = _session_user_id(request)
+    response.headers["Cache-Control"] = "no-store"
+    connection = get_db()
+    now = time.time()
+    application_id = f"application_{secrets.token_urlsafe(12)}"
+    applied_at = now if payload.status == "applied" else None
+    try:
+        with connection:
+            if not connection.execute(
+                "SELECT id FROM users WHERE id = :user_id", {"user_id": user_id}
+            ).fetchone():
+                raise HTTPException(status_code=401, detail="User account not found.")
+            if payload.source_job_id and connection.execute(
+                """
+                SELECT id FROM job_applications
+                WHERE user_id = :user_id AND source_provider = :provider
+                  AND source_job_id = :source_job_id
+                """,
+                {
+                    "user_id": user_id,
+                    "provider": payload.source_provider,
+                    "source_job_id": payload.source_job_id,
+                },
+            ).fetchone():
+                raise HTTPException(
+                    status_code=409, detail="This job is already in your tracker."
+                )
+            connection.execute(
+                """
+                INSERT INTO job_applications (
+                    id, user_id, source_provider, source_job_id, title,
+                    company_name, location, source_url, status, applied_at,
+                    notes, created_at, updated_at
+                ) VALUES (
+                    :id, :user_id, :source_provider, :source_job_id, :title,
+                    :company_name, :location, :source_url, :status, :applied_at,
+                    :notes, :created_at, :updated_at
+                )
+                """,
+                {
+                    "id": application_id,
+                    "user_id": user_id,
+                    "source_provider": payload.source_provider,
+                    "source_job_id": payload.source_job_id,
+                    "title": payload.title,
+                    "company_name": payload.company_name,
+                    "location": payload.location,
+                    "source_url": payload.source_url,
+                    "status": payload.status,
+                    "applied_at": applied_at,
+                    "notes": payload.notes,
+                    "created_at": now,
+                    "updated_at": now,
+                },
+            )
+    except IntegrityError as error:
+        raise HTTPException(
+            status_code=409, detail="This job is already in your tracker."
+        ) from error
+    finally:
+        connection.close()
+
+    return {
+        "status": "success",
+        "application": {
+            "id": application_id,
+            "source_provider": payload.source_provider,
+            "source_job_id": payload.source_job_id,
+            "title": payload.title,
+            "company_name": payload.company_name,
+            "location": payload.location,
+            "source_url": payload.source_url,
+            "status": payload.status,
+            "applied_at": applied_at,
+            "notes": payload.notes,
+            "created_at": now,
+            "updated_at": now,
+        },
+    }
+
+
+@router.patch("/auth/job-applications/{application_id}")
+def update_job_application(
+    application_id: str,
+    payload: JobApplicationUpdateInput,
+    request: Request,
+    response: Response,
+):
+    _require_allowed_origin(request)
+    _require_csrf_token(request)
+    user_id = _session_user_id(request)
+    updates = payload.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(status_code=422, detail="Provide a status or notes update.")
+
+    connection = get_db()
+    now = time.time()
+    try:
+        with connection:
+            current = connection.execute(
+                """
+                SELECT id, applied_at FROM job_applications
+                WHERE id = :id AND user_id = :user_id
+                """,
+                {"id": application_id, "user_id": user_id},
+            ).fetchone()
+            if current is None:
+                raise HTTPException(status_code=404, detail="Tracked job not found.")
+
+            assignments = ["updated_at = :updated_at"]
+            values: dict[str, Any] = {
+                "id": application_id,
+                "user_id": user_id,
+                "updated_at": now,
+            }
+            if "status" in updates:
+                assignments.append("status = :status")
+                values["status"] = updates["status"]
+                if updates["status"] == "applied" and current["applied_at"] is None:
+                    assignments.append("applied_at = :applied_at")
+                    values["applied_at"] = now
+            if "notes" in updates:
+                assignments.append("notes = :notes")
+                values["notes"] = updates["notes"]
+
+            connection.execute(
+                f"""
+                UPDATE job_applications
+                SET {", ".join(assignments)}
+                WHERE id = :id AND user_id = :user_id
+                """,
+                values,
+            )
+            row = connection.execute(
+                """
+                SELECT id, source_provider, source_job_id, title, company_name,
+                       location, source_url, status, applied_at, notes,
+                       created_at, updated_at
+                FROM job_applications
+                WHERE id = :id AND user_id = :user_id
+                """,
+                {"id": application_id, "user_id": user_id},
+            ).fetchone()
+    finally:
+        connection.close()
+
+    response.headers["Cache-Control"] = "no-store"
+    return {"status": "success", "application": dict(row)}
+
+
+@router.delete("/auth/job-applications/{application_id}")
+def delete_job_application(application_id: str, request: Request, response: Response):
+    _require_allowed_origin(request)
+    _require_csrf_token(request)
+    user_id = _session_user_id(request)
+    response.headers["Cache-Control"] = "no-store"
+    connection = get_db()
+    try:
+        with connection:
+            result = connection.execute(
+                """
+                DELETE FROM job_applications
+                WHERE id = :id AND user_id = :user_id
+                """,
+                {"id": application_id, "user_id": user_id},
+            )
+            if result.rowcount == 0:
+                raise HTTPException(status_code=404, detail="Tracked job not found.")
+    finally:
+        connection.close()
+    return {"status": "success", "deleted_id": application_id}
+
+
+@router.get("/auth/data-export")
+def export_account_data(request: Request, response: Response):
+    user_id = _session_user_id(request)
+    response.headers["Cache-Control"] = "no-store"
+    connection = get_db()
+    try:
+        user = connection.execute(
+            """
+            SELECT id, email, name, provider, avatar_url, twin_state, created_at
+            FROM users
+            WHERE id = :user_id
+            """,
+            {"user_id": user_id},
+        ).fetchone()
+        if user is None:
+            raise HTTPException(status_code=404, detail="User account not found.")
+
+        profiles = [
+            dict(row)
+            for row in connection.execute(
+                """
+                SELECT id, version, college_tier, cgpa, dsa_problems, github_repos,
+                       github_commits, internships, project_complexity, source, created_at
+                FROM candidate_profiles
+                WHERE user_id = :user_id
+                ORDER BY version
+                """,
+                {"user_id": user_id},
+            ).fetchall()
+        ]
+        skills_by_profile: dict[str, list[dict[str, Any]]] = {}
+        skill_rows = connection.execute(
+            """
+            SELECT candidate_profile_skills.candidate_profile_id,
+                   candidate_profile_skills.skill_id, skills.label,
+                   candidate_profile_skills.acquired_at
+            FROM candidate_profile_skills
+            JOIN candidate_profiles
+              ON candidate_profiles.id = candidate_profile_skills.candidate_profile_id
+            LEFT JOIN skills ON skills.id = candidate_profile_skills.skill_id
+            WHERE candidate_profiles.user_id = :user_id
+            ORDER BY candidate_profiles.version, skills.label
+            """,
+            {"user_id": user_id},
+        ).fetchall()
+        for row in skill_rows:
+            profile_skills = skills_by_profile.setdefault(
+                row["candidate_profile_id"], []
+            )
+            profile_skills.append(
+                {
+                    "id": row["skill_id"],
+                    "label": row["label"],
+                    "acquired_at": row["acquired_at"],
+                }
+            )
+        for profile in profiles:
+            profile["skills"] = skills_by_profile.get(profile["id"], [])
+
+        progress_events = []
+        for row in connection.execute(
+            """
+            SELECT id, candidate_profile_id, milestone_id, milestone_type,
+                   status, evidence_json, occurred_at
+            FROM progress_events
+            WHERE user_id = :user_id
+            ORDER BY occurred_at, id
+            """,
+            {"user_id": user_id},
+        ).fetchall():
+            event = dict(row)
+            evidence_json = event.pop("evidence_json")
+            event["evidence"] = json.loads(evidence_json) if evidence_json else None
+            progress_events.append(event)
+
+        job_applications = [
+            dict(row)
+            for row in connection.execute(
+                """
+                SELECT id, source_provider, source_job_id, title, company_name,
+                       location, source_url, status, applied_at, notes,
+                       created_at, updated_at
+                FROM job_applications
+                WHERE user_id = :user_id
+                ORDER BY created_at, id
+                """,
+                {"user_id": user_id},
+            ).fetchall()
+        ]
+    finally:
+        connection.close()
+
+    account = dict(user)
+    twin_state = account.pop("twin_state")
+    return {
+        "format_version": 1,
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "account": {
+            **account,
+            "current_profile": json.loads(twin_state) if twin_state else None,
+        },
+        "profile_revisions": profiles,
+        "progress_events": progress_events,
+        "job_applications": job_applications,
+    }
+
+
+@router.delete("/auth/account")
+def delete_account(
+    payload: AccountDeletionInput, request: Request, response: Response
+):
+    _require_allowed_origin(request)
+    _require_csrf_token(request)
+    user_id = _session_user_id(request)
+    connection = get_db()
+    try:
+        with connection:
+            if not connection.execute(
+                "SELECT id FROM users WHERE id = :user_id",
+                {"user_id": user_id},
+            ).fetchone():
+                raise HTTPException(status_code=404, detail="User account not found.")
+
+            connection.execute(
+                "DELETE FROM job_applications WHERE user_id = :user_id",
+                {"user_id": user_id},
+            )
+            connection.execute(
+                "DELETE FROM progress_events WHERE user_id = :user_id",
+                {"user_id": user_id},
+            )
+            connection.execute(
+                """
+                DELETE FROM candidate_profile_skills
+                WHERE candidate_profile_id IN (
+                    SELECT id FROM candidate_profiles WHERE user_id = :user_id
+                )
+                """,
+                {"user_id": user_id},
+            )
+            connection.execute(
+                "DELETE FROM candidate_profiles WHERE user_id = :user_id",
+                {"user_id": user_id},
+            )
+            deleted = connection.execute(
+                "DELETE FROM users WHERE id = :user_id",
+                {"user_id": user_id},
+            )
+            if deleted.rowcount != 1:
+                raise HTTPException(status_code=404, detail="User account not found.")
+    finally:
+        connection.close()
+
+    _clear_auth_cookies(response)
+    response.headers["Cache-Control"] = "no-store"
+    return {"status": "success", "message": "Account and associated data deleted."}
 
 
 # ----------------------------------------------------

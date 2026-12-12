@@ -19,6 +19,9 @@ class JobIngestionTests(unittest.TestCase):
             {
                 "DATABASE_URL": f"sqlite:///{database_path.as_posix()}",
                 "CAREERTWIN_JWT_SECRET": secrets.token_urlsafe(48),
+                "ADZUNA_APP_ID": "",
+                "ADZUNA_APP_KEY": "",
+                "GEOAPIFY_API_KEY": "test-key",
             }
         )
         subprocess.run(
@@ -45,6 +48,7 @@ class JobIngestionTests(unittest.TestCase):
         script = """
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from unittest.mock import patch
 from app.api.routes import router
 from app.ingestion.jobicy import JobicyIngestion, JobicyRateLimitError
 from app.core.database import get_database_connection
@@ -60,7 +64,7 @@ class FakeJobicyClient:
                 "url": "https://jobicy.com/jobs/101-backend-engineer",
                 "jobTitle": "Backend Engineer",
                 "companyName": "Example Co",
-                "jobGeo": "Anywhere",
+                "jobGeo": "Remote - India",
                 "jobType": ["Full-Time"],
                 "jobIndustry": ["Software Engineering"],
                 "pubDate": "2026-01-01T00:00:00+00:00",
@@ -71,7 +75,7 @@ class FakeJobicyClient:
                 "url": "https://jobicy.com/jobs/102-closed-engineer",
                 "jobTitle": "Closed Engineer",
                 "companyName": "Closed Co",
-                "jobGeo": "Australia",
+                "jobGeo": "Australia, " * 40,
                 "jobType": [],
                 "jobIndustry": [],
             },
@@ -80,7 +84,6 @@ class FakeJobicyClient:
                 "url": "https://jobicy.com/jobs/103-unknown-engineer",
                 "jobTitle": "Unknown Engineer",
                 "companyName": "Unknown Co",
-                "jobGeo": "Anywhere",
             },
             {
                 "id": 104,
@@ -113,6 +116,18 @@ first = JobicyIngestion(client=client, min_interval_seconds=0).ingest()
 assert first["rows_inserted"] == 4, first
 assert first["rows_status_checked"] == 4, first
 assert first["rows_closed"] == 1, first
+connection = get_database_connection()
+location = connection.execute(
+    "SELECT location FROM job_postings WHERE provider = ? AND source_job_id = ?",
+    ("jobicy", "103"),
+).fetchone()
+multiple_locations = connection.execute(
+    "SELECT location FROM job_postings WHERE provider = ? AND source_job_id = ?",
+    ("jobicy", "102"),
+).fetchone()
+connection.close()
+assert location["location"] == "Location not listed", location
+assert multiple_locations["location"] == "Multiple locations", multiple_locations
 client.jobs = client.jobs[:3]
 client.expired_feed_listing_closed = True
 second = JobicyIngestion(client=client, min_interval_seconds=0).ingest()
@@ -142,6 +157,113 @@ assert payload["count"] == 1, payload
 assert payload["jobs"][0]["id"] == "101", payload
 assert payload["jobs"][0]["url"].startswith("https://jobicy.com/jobs/"), payload
 assert payload["source"]["attribution_required"] is True, payload
+
+search = TestClient(app).get(
+    "/api/jobs/search",
+    params={
+        "q": "backend",
+        "location": "Bengaluru",
+        "radius_km": 25,
+        "days_old": 365,
+        "employment_type": "full_time",
+    },
+)
+assert search.status_code == 200, search.text
+search_payload = search.json()
+assert search_payload["count"] == 1, search_payload
+assert search_payload["jobs"][0]["source_provider"] == "jobicy", search_payload
+assert search_payload["jobs"][0]["id"] == "101", search_payload
+sources = {source["provider"]: source for source in search_payload["sources"]}
+assert sources["jobicy"]["radius_search_supported"] is False, sources
+assert sources["adzuna"]["status"] == "configuration_required", sources
+assert "ADZUNA_APP_ID" in sources["adzuna"]["message"], sources
+filtered_search = TestClient(app).get(
+    "/api/jobs/search",
+    params={
+        "q": "backend",
+        "location": "Bengaluru",
+        "days_old": 365,
+        "employment_type": "part_time",
+    },
+)
+assert filtered_search.status_code == 200, filtered_search.text
+assert filtered_search.json()["count"] == 0, filtered_search.json()
+salary_search = TestClient(app).get(
+    "/api/jobs/search",
+    params={"q": "backend", "days_old": 365, "minimum_salary": 1000000},
+)
+assert salary_search.status_code == 200, salary_search.text
+salary_payload = salary_search.json()
+assert salary_payload["count"] == 0, salary_payload
+salary_sources = {source["provider"]: source for source in salary_payload["sources"]}
+assert salary_sources["jobicy"]["count"] == 0, salary_sources
+assert "currencies and pay periods vary" in salary_sources["jobicy"]["message"], salary_sources
+
+india_only_feed = {
+    "data_status": "ready",
+    "jobs": [
+        {
+            "id": "india-remote",
+            "title": "India Remote Engineer",
+            "company_name": "India Co",
+            "excerpt": "",
+            "industries": [],
+            "location": "Remote - India",
+            "published_at": "2026-12-01T10:00:00+00:00",
+            "employment_types": ["Full-Time"],
+            "url": "https://jobicy.com/jobs/india-remote",
+        },
+        {
+            "id": "japan",
+            "title": "Japan Engineer",
+            "company_name": "Japan Co",
+            "excerpt": "",
+            "industries": [],
+            "location": "Tokyo, Japan",
+            "published_at": "2026-12-01T10:00:00+00:00",
+            "employment_types": ["Full-Time"],
+            "url": "https://jobicy.com/jobs/japan",
+        },
+        {
+            "id": "anywhere",
+            "title": "Global Engineer",
+            "company_name": "Global Co",
+            "excerpt": "",
+            "industries": [],
+            "location": "Anywhere",
+            "published_at": "2026-12-01T10:00:00+00:00",
+            "employment_types": ["Full-Time"],
+            "url": "https://jobicy.com/jobs/anywhere",
+        },
+    ],
+}
+with patch("app.api.routes.get_job_postings", return_value=india_only_feed):
+    india_only_search = TestClient(app).get("/api/jobs/search", params={"days_old": 365})
+assert india_only_search.status_code == 200, india_only_search.text
+india_only_payload = india_only_search.json()
+assert india_only_payload["count"] == 1, india_only_payload
+assert india_only_payload["jobs"][0]["id"] == "india-remote", india_only_payload
+assert india_only_payload["filters"]["country_code"] == "in", india_only_payload
+
+geoapify_location = {
+    "label": "Pune, Maharashtra, India",
+    "location": "Pune",
+    "city": "Pune",
+    "district": "Pune",
+    "state": "Maharashtra",
+    "country_code": "in",
+}
+with patch(
+    "app.api.routes.GeoapifyClient.autocomplete",
+    return_value=[geoapify_location],
+) as autocomplete:
+    location_search = TestClient(app).get(
+        "/api/locations/search",
+        params={"q": "Pune"},
+    )
+assert location_search.status_code == 200, location_search.text
+assert location_search.json()["locations"] == [geoapify_location], location_search.json()
+autocomplete.assert_called_once_with("Pune")
 
 client.fail = True
 try:

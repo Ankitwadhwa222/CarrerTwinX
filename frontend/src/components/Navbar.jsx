@@ -20,7 +20,8 @@ const NAV_ITEMS = [
   { id: 'knowledge-graph', label: 'Skills' },
   { id: 'roadmap', label: 'Roadmap' },
   { id: 'market-analytics', label: 'Jobs & Roles' },
-  { id: 'learning-resources', label: 'Resources' }
+  { id: 'learning-resources', label: 'Resources' },
+  { id: 'portfolio-proof', label: 'Proof Map' }
 ];
 
 export default function Navbar({

@@ -165,6 +165,16 @@ def _salary_value(job: dict[str, Any], key: str) -> float | None:
     return salary
 
 
+def _location_text(job: dict[str, Any]) -> str:
+    value = job.get("jobGeo")
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return "Location not listed"
+    if not isinstance(value, str):
+        raise JobicyIngestionError("Jobicy listing has an invalid jobGeo value.")
+    location = value.strip()
+    return location if len(location) <= 255 else "Multiple locations"
+
+
 def _normalize_listing(
     job: dict[str, Any], region: str, industry: str
 ) -> dict[str, Any]:
@@ -192,7 +202,7 @@ def _normalize_listing(
         "source_url": source_url,
         "title": _required_text(job, "jobTitle", 255),
         "company_name": _required_text(job, "companyName", 255),
-        "location": _required_text(job, "jobGeo", 255),
+        "location": _location_text(job),
         "region": region,
         "industry_filter": industry,
         "job_level": _optional_text(job, "jobLevel", 100),
